@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mulberry32, deriveSeed, exponential, SEEDS } from '../src/simulation/rng.js';
-import { buildRoadGraph, closeEdges, addConnector } from '../src/simulation/roadGraph.js';
+import { buildRoadGraph, closeEdges, addConnector, isDrivable, directionLanes } from '../src/simulation/roadGraph.js';
 import { shortestRoute } from '../src/simulation/routing.js';
 import { idmAcceleration, IDM_DEFAULTS } from '../src/simulation/idm.js';
-import { nodeWeights, makeSampler } from '../src/simulation/demand.js';
+import { nodeWeights, makeSampler, odWeights, makeOdSampler } from '../src/simulation/demand.js';
 import { Simulation, DT } from '../src/simulation/engine.js';
 import { buildScenarios, describe as stats } from '../src/simulation/scenarios.js';
 
@@ -56,6 +56,15 @@ test('tek yön, yaya yolu ve özel erişim kuralları', () => {
   assert.ok(has(1, 2) && !has(2, 1));
   assert.ok(has(21, 20) && !has(20, 21));
   assert.ok(!g.nodes.some((n) => ['n9', 'n8'].includes(n.id)));
+});
+
+test('Mapbox yedek katmanındaki raylı hatlar araç yolu sayılmaz', () => {
+  for (const cls of ['major_rail', 'minor_rail', 'service_rail', 'aerialway', 'ferry', 'path', 'pedestrian']) {
+    assert.equal(isDrivable({ class: cls }), false, cls);
+  }
+  for (const cls of ['street', 'street_limited', 'primary', 'service']) {
+    assert.equal(isDrivable({ class: cls }), true, cls);
+  }
 });
 
 test('köprü ile alt geçit ortak OSM düğümü yoksa bağlanmaz', () => {
@@ -194,4 +203,162 @@ test('istatistik yardımcısı: ortalama, sd ve %95 güven aralığı', () => {
   assert.equal(s.mean, 3);
   assert.ok(Math.abs(s.sd - Math.sqrt(2.5)) < 1e-9);
   assert.ok(s.ci95[0] < 3 && s.ci95[1] > 3);
+});
+
+// ── Sınır kapıları ve dinamik rota ─────────────────────────────────────────────────────────
+
+test('sınır kapısı: alan sınırında kesilen tek yönlü yol budanmaz, giriş/çıkış olarak işaretlenir', () => {
+  // 3x3 ızgara + doğuya, alan sınırına (x = 400) kadar uzanan tek yönlü çıkış yolu
+  const roads = [...gridRoads(3), road('exit', [[200, 100], [400, 100]], { oneway: 'yes' }, [12, 98])];
+  const ring = [at(-50, -50), at(400, -50), at(400, 250), at(-50, 250), at(-50, -50)];
+  const plain = buildRoadGraph(roads);
+  assert.equal(plain.nodes.length, 9); // kapı yokken çıkmaz uç atılır (eski davranış)
+  const g = buildRoadGraph(roads, { boundary: ring });
+  assert.equal(g.nodes.length, 10);
+  const gw = g.nodes.filter((n) => n.gateway);
+  assert.equal(gw.length, 1);
+  assert.deepEqual([gw[0].gateway.entry, gw[0].gateway.exit], [false, true]);
+  assert.equal(g.report.exitGateways, 1);
+  assert.equal(g.report.droppedEdges, 0);
+});
+
+test('talep: kapılar yalnız üretir/çeker, hedef daima ulaşılabilir ve kaynaktan farklı', () => {
+  const roads = [...gridRoads(3), road('exit', [[200, 100], [400, 100]], { oneway: 'yes' }, [12, 98])];
+  const ring = [at(-50, -50), at(400, -50), at(400, 250), at(-50, 250), at(-50, -50)];
+  const g = buildRoadGraph(roads, { boundary: ring });
+  const { weights } = nodeWeights(g, gridBuildings(3));
+  const od = odWeights(g, weights, { externalShare: 0.4 });
+  const exit = g.nodes.findIndex((n) => n.gateway);
+  assert.equal(od.production[exit], 0);
+  assert.ok(od.attraction[exit] > 0);
+  const internalA = od.attraction.reduce((s, w, i) => s + (i === exit ? 0 : w), 0);
+  assert.ok(Math.abs(od.attraction[exit] / (internalA + od.attraction[exit]) - 0.4) < 1e-9);
+  const { sample } = makeOdSampler(g, weights, { externalShare: 0.4 });
+  const rng = mulberry32(5);
+  for (let i = 0; i < 300; i++) {
+    const [o, d] = sample(rng(), rng());
+    assert.notEqual(o, d); assert.notEqual(o, exit);
+    assert.ok(shortestRoute(g, o, d));
+  }
+});
+
+test('dinamik rota: aynı kaynak/hedef için farklı rotalar, statik modda tek rota', () => {
+  const { g, demand } = setup();
+  const diversity = (routing) => {
+    const sim = new Simulation(g, demand.weights, { rate: 0.6, seed: SEEDS[0], warmup: 30, measure: 240, routing });
+    const byOd = new Map(), orig = sim._complete.bind(sim);
+    sim._complete = (veh, now) => { const k = `${veh.origin}>${veh.dest}`; if (!byOd.has(k)) byOd.set(k, new Set()); byOd.get(k).add(veh.route.join(',')); orig(veh, now); };
+    const s = sim.run();
+    return { s, multi: [...byOd.values()].filter((r) => r.size > 1).length };
+  };
+  const stat = diversity('static'), dyn = diversity('dynamic');
+  assert.equal(stat.multi, 0);
+  assert.equal(stat.s.reroutes, 0);
+  assert.ok(dyn.multi > 0, 'dinamik modda en az bir OD çifti birden çok rota kullanmalı');
+  assert.equal(dyn.s.overlapEvents, 0);
+  assert.equal(dyn.s.arrivals, stat.s.arrivals); // rota modu talep dizisini değiştirmez
+});
+
+test('dinamik rota deterministik ve yeniden rotalama tamamlanan yolculuğu bozmaz', () => {
+  const { g, demand } = setup();
+  const run = () => new Simulation(g, demand.weights, { rate: 0.6, seed: SEEDS[4], warmup: 30, measure: 200, rerouteInterval: 5 }).run();
+  const a = run();
+  assert.deepEqual(a, run());
+  assert.ok(a.reroutes > 0 && a.completedInWindow > 10);
+  assert.ok(a.meanDelayRatio >= 0.8 && a.meanDelayRatio < 3, `gecikme oranı ${a.meanDelayRatio}`);
+});
+
+test('senaryolar talebi S0 ağından üretir; otomatik kapatma hiçbir kaynak/hedef çiftini koparmaz', async () => {
+  const { reachabilityPreserved } = await import('../src/simulation/scenarios.js');
+  const { g, demand } = setup();
+  const sc = buildScenarios(g, demand.weights);
+  for (const s of Object.values(sc)) assert.equal(s.demandGraph, g);
+  assert.equal(sc.S1.closure.disconnects, false);
+  assert.ok(reachabilityPreserved(g, sc.S1.graph));
+  // Tüm yatay yollar kapanınca dikey hatlar birbirinden kopar: çiftler korunmaz
+  assert.equal(reachabilityPreserved(g, closeEdges(g, (e) => String(e.wayId).startsWith('h'))), false);
+  assert.equal(reachabilityPreserved(g, closeEdges(g, new Set(['v1']))), true);
+});
+
+// ── Çok şeritli yollar ─────────────────────────────────────────────────────────────────────
+
+test('yön başına şerit: etiket, çift yönde bölme, forward/backward, sınıf varsayımı ve tek şerit modu', () => {
+  assert.deepEqual(directionLanes({ highway: 'primary', lanes: '3' }, true, true), { lanes: 3, source: 'tag' });
+  assert.equal(directionLanes({ highway: 'primary', lanes: '4' }, false, true).lanes, 2);
+  assert.equal(directionLanes({ highway: 'primary', lanes: '3' }, false, true).lanes, 2); // tek fazla ileri yöne
+  assert.equal(directionLanes({ highway: 'primary', lanes: '3' }, false, false).lanes, 1);
+  assert.equal(directionLanes({ highway: 'primary', lanes: '4', 'lanes:backward': '1' }, false, false).lanes, 1);
+  assert.deepEqual(directionLanes({ highway: 'trunk' }, true, true), { lanes: 2, source: 'default' });
+  assert.equal(directionLanes({ highway: 'residential' }, false, true).lanes, 1);
+  assert.equal(directionLanes({ highway: 'primary', lanes: '12' }, true, true).lanes, 5); // üst sınır
+  assert.deepEqual(directionLanes({ highway: 'trunk', lanes: '3' }, true, true, 'single'), { lanes: 1, source: 'single' });
+  const g = buildRoadGraph([road('p', [[0, 0], [100, 0]], { highway: 'primary', lanes: '4' })], { pruneToMainComponent: false });
+  assert.deepEqual(g.edges.map((e) => e.lanes), [2, 2]);
+  assert.equal(g.report.multiLaneEdges, 2);
+});
+
+// Sınırdan sınıra tek yönlü, iki parçalı (ara düğümlü) koridor; tüm talep transit
+function corridor(extra) {
+  const roads = [road('a', [[0, 0], [500, 0]], { highway: 'primary', oneway: 'yes', ...extra }, [1, 2]),
+    road('b', [[500, 0], [1000, 0]], { highway: 'primary', oneway: 'yes', ...extra }, [2, 3])];
+  const ring = [at(0, -50), at(1000, -50), at(1000, 50), at(0, 50), at(0, -50)];
+  return (laneMode) => buildRoadGraph(roads, { boundary: ring, laneMode });
+}
+
+test('çok şerit kapasiteyi artırır: 2 şeritli koridor tek şeritten daha çok araç geçirir', () => {
+  const build = corridor({ lanes: '2' });
+  const run = (laneMode) => {
+    const g = build(laneMode);
+    assert.equal(g.nodes.length, 3);
+    const sim = new Simulation(g, new Float64Array(g.nodes.length), { rate: 1.2, seed: SEEDS[0], warmup: 60, measure: 240 });
+    return { s: sim.run(), sim };
+  };
+  const one = run('single'), two = run('osm');
+  assert.equal(one.s.arrivals, two.s.arrivals);
+  assert.ok(two.s.entered > one.s.entered * 1.3, `giren ${one.s.entered} → ${two.s.entered}`);
+  assert.ok(two.s.backlogAtEnd < one.s.backlogAtEnd, `bekleyen ${one.s.backlogAtEnd} → ${two.s.backlogAtEnd}`);
+  assert.equal(two.s.overlapEvents, 0);
+  // Çizim: tek yönlü 2 şeritli yolda şeritler orta çizgiye ortalanır (sağ +1,6 m, sol −1,6 m); konum orta çizgide
+  const offs = new Set([...two.sim.lateralOffsets()].map((o) => Math.round(o * 10) / 10));
+  assert.deepEqual([...offs].sort((a, b) => a - b), [-1.6, 1.6]);
+  const { count, data } = two.sim.positions();
+  for (let i = 0; i < count; i++) assert.ok(Math.abs(data[i * 4 + 1]) < 0.01, 'konum orta çizgide olmalı');
+});
+
+test('basit kavşak modeli: kapı şerit başına; ara düğümde kapı yok', () => {
+  const g = buildRoadGraph([...gridRoads(3), road('wide', [[0, 0], [0, -200]], { highway: 'primary', lanes: '4' }, [0, 77])]);
+  const sim = new Simulation(g, new Float64Array(g.nodes.length).fill(1), { seed: SEEDS[0], junctionControl: 'simple' });
+  const idx = (id) => g.nodes.findIndex((n) => n.id === `n${id}`);
+  assert.equal(sim.gates[idx(11)].length, 1);        // 4 komşulu iç kavşak, tek şeritli yollar
+  assert.equal(sim.gates[idx(0)].length, 2);         // köşe + geniş yol: 3 komşu, en geniş geliş 2 şerit
+  assert.equal(sim.gates[idx(1)].length, 1);
+  assert.equal(sim.gates[idx(77)], null);            // çıkmaz uç: kapı yok
+});
+
+test('çizim: her şeritteki araç çizilen asfaltın içinde kalır (tek/çift yön, 1–4 şerit, Mapbox dar genişlik)', async () => {
+  const { laneOffset, roadWidth, LANE_WIDTH_M } = await import('../src/app/laneGeometry.js');
+  const halfCar = 1.9 / 2;
+  const cases = [
+    { highway: 'primary', oneway: 'true', width: 5 },          // Avcılar: bölünmüş yolun bir kolu, Mapbox 5 m
+    { highway: 'trunk', oneway: 'true', width: 5 },
+    { highway: 'primary_link', oneway: 'true', width: 3 },
+    { highway: 'service', oneway: 'false', width: 2 },
+    { highway: 'residential', oneway: 'no' },
+    { highway: 'primary', oneway: 'no', lanes: '4' },
+    { highway: 'secondary', oneway: 'yes', lanes: '3' },
+    { highway: 'primary', oneway: 'no', lanes: '5', 'lanes:forward': '3', 'lanes:backward': '2' },
+  ];
+  for (const props of cases) {
+    const g = buildRoadGraph([road('r', [[0, 0], [100, 0]], props)], { pruneToMainComponent: false });
+    const sim = new Simulation(g, new Float64Array(g.nodes.length).fill(1), { seed: SEEDS[0] });
+    const half = roadWidth(props) / 2;
+    g.edges.forEach((e, ei) => {
+      for (let l = 0; l < e.lanes; l++) {
+        const off = laneOffset(l, e.lanes, sim.twoWay[ei]);
+        assert.ok(Math.abs(off) + halfCar <= half + 1e-9, `${JSON.stringify(props)} şerit ${l}: kayma ${off}, yarı genişlik ${half}`);
+      }
+      // Çift yönde iki yönün şeritleri üst üste binmez: en içteki şerit orta çizginin sağında
+      if (sim.twoWay[ei]) assert.ok(laneOffset(e.lanes - 1, e.lanes, true) >= LANE_WIDTH_M / 2 - 1e-9);
+    });
+  }
 });

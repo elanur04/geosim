@@ -55,6 +55,23 @@ def _reference_key(manifest):
     return manifest['id']
 
 
+def reference_statuses():
+    """Referans anahtarı (temel analiz kimliği) -> 'complete' / 'draft'. Arşiv listesinde gösterilir."""
+    if not DB_PATH.exists():
+        return {}
+    with _connect() as db:
+        rows = db.execute('SELECT r.run_id, r.payload FROM reference_versions r WHERE r.revision='
+                          '(SELECT MAX(revision) FROM reference_versions WHERE run_id=r.run_id)').fetchall()
+    statuses = {}
+    for run_id, payload in rows:
+        try:
+            meta = json.loads(payload)['collection'].get('meta', {})
+        except (ValueError, KeyError, AttributeError):
+            continue
+        statuses[run_id] = 'complete' if meta.get('reference_complete') else 'draft'
+    return statuses
+
+
 @router.get('/{run_id}')
 def get_reference(run_id: str):
     manifest = load_manifest(run_id)

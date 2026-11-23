@@ -70,6 +70,22 @@ class ReferenceTests(unittest.TestCase):
         self.assertFalse(report['target_five_points_met'])
         self.assertFalse(report['advisor_review_requirement_met'])
 
+    def test_run_list_reports_reference_status_for_baseline_and_threshold_variants(self):
+        app = FastAPI()
+        app.include_router(analysis_archive.router)
+        with TestClient(app) as archive:
+            status = lambda: {r['id']: r['reference_status'] for r in archive.get('/api/analysis-runs').json()['runs']}
+            self.assertEqual(status()[self.run_id], 'missing')
+            variant = self.variant(.4)
+            self.assertEqual(self.put().status_code, 200)
+            self.assertEqual(status()[self.run_id], 'draft')
+            data = copy.deepcopy(self.data)
+            data['meta']['reference_complete'] = True
+            self.assertEqual(self.put(data, revision=1).status_code, 200)
+            current = status()
+            self.assertEqual(current[self.run_id], 'complete')
+            self.assertEqual(current[variant['id']], 'complete')
+
     def test_concurrent_save_cannot_overwrite_manual_reference(self):
         self.assertEqual(self.put().status_code, 200)
         self.assertEqual(self.put(revision=0).status_code, 409)

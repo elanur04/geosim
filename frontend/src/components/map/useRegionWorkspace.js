@@ -1,4 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
+import { lineLengthM, rectangleRing, simplifyLine } from '../../app/geometry.js';
+
+const MIN_ROAD_M = 3, MIN_BUILDING_M = 2, SAMPLE_PX = 4;
 
 export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJson, setViewState, setError, setActiveRegionName, cancelAnalysis, backendUrl }) {
   const [region, setRegion] = useState(null);
@@ -12,7 +15,10 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
   const [vertex, setVertex] = useState(null);
   const [coverageReviewed, setCoverageReviewed] = useState(false);
   const [undoCount, setUndoCount] = useState(0);
+  const [hoverVertex, setHoverVertex] = useState(false);
+  const [dragPreview, setDragPreview] = useState(null); // sürüklenen köşe/nesnenin anlık geometrisi
   const history = useRef([]);
+  const drag = useRef(null);
   const selected = geoJson?.features?.find(f => f.id === selectedId) ?? null;
   const loadRegions = useCallback(async () => {
     try {
@@ -78,10 +84,11 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
     cancelAnalysis(); setMode(`${replace ? 'replace' : 'add'}_${kind}`); setPoints([]); setVertex(null);
   };
 
-  const finishDrawing = () => {
+  const finishDrawing = (drawn = points) => {
     const building = mode.endsWith('building');
-    if (points.length < (building ? 3 : 2)) { setError(building ? 'En az üç köşe seçin.' : 'En az iki nokta seçin.'); return; }
-    const geometry = { type: building ? 'Polygon' : 'LineString', coordinates: building ? [[...points, points[0]]] : points };
+    if (drawn.length < (building ? 3 : 2)) { setError(building ? 'Bina için haritada sürükleyerek bir dikdörtgen çizin.' : 'Yol için haritada basılı tutup sürükleyin.'); return; }
+    const pts = drawn;
+    const geometry = { type: building ? 'Polygon' : 'LineString', coordinates: building ? [[...pts, pts[0]]] : pts };
     if (mode.startsWith('replace') && selected) patchSelected({}, geometry);
     else {
       const feature = { type: 'Feature', id: `manual_${crypto.randomUUID()}`, geometry,
@@ -115,12 +122,73 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
       if (closed && index === 0) ring[ring.length - 1] = ring[0];
       patchSelected({}, geometry); setVertex(null); setMode('select'); return;
     }
-    if (mode.startsWith('add_') || mode.startsWith('replace_')) {
-      if (info.coordinate) setPoints(p => [...p, info.coordinate.slice(0, 2)]);
-      return;
-    }
+    if (mode.startsWith('add_') || mode.startsWith('replace_')) return; // çizim yalnız sürükleyerek yapılır
     if (info.object?.vertexPath) { setVertex(info.object.vertexPath); setMode('move_vertex'); return; }
     setSelectedId(info.object?.id ?? null); setVertex(null); setMode('select');
+  };
+
+  // ── Sürükle-bırak: bina dikdörtgeni, serbest yol çizgisi, köşe ve nesne taşıma ─────────────────
+  const drawing = mode.startsWith('add_') || mode.startsWith('replace_');
+  const dragPan = !(drawing || mode === 'move_feature' || hoverVertex || drag.current);
+  const coordOf = info => info.coordinate?.slice(0, 2) ?? null;
+  const shift = (geometry, dx, dy) => {
+    const move = c => typeof c[0] === 'number' ? [c[0] + dx, c[1] + dy] : c.map(move);
+    return { ...geometry, coordinates: move(geometry.coordinates) };
+  };
+  const withVertex = (geometry, path, c) => {
+    const next = structuredClone(geometry);
+    let ring = next.coordinates;
+    for (const i of path.slice(0, -1)) ring = ring[i];
+    const index = path.at(-1);
+    ring[index] = c;
+    if (selected?.properties.type === 'building' && index === 0) ring[ring.length - 1] = ring[0];
+    return next;
+  };
+
+  const onDragStart = info => {
+    const c = coordOf(info);
+    if (!c) return;
+    if (drawing) { drag.current = { kind: 'draw', start: c, sx: info.x, sy: info.y, path: [c] }; setPoints([c]); return; }
+    if (mode === 'move_feature' && selected) { drag.current = { kind: 'move', start: c }; return; }
+    if (mode === 'select' && selected && info.object?.vertexPath) drag.current = { kind: 'vertex', path: info.object.vertexPath };
+  };
+
+  const onDrag = info => {
+    const d = drag.current, c = coordOf(info);
+    if (!d || !c) return;
+    if (d.kind === 'draw') {
+      if (mode.endsWith('building')) { d.end = c; setPoints(rectangleRing(d.start, c).slice(0, -1)); return; }
+      if (Math.hypot(info.x - d.sx, info.y - d.sy) < SAMPLE_PX) return; // çok sık örneklemeyi önle
+      d.sx = info.x; d.sy = info.y; d.path.push(c); setPoints([...d.path]);
+    } else if (d.kind === 'move') setDragPreview(shift(selected.geometry, c[0] - d.start[0], c[1] - d.start[1]));
+    else setDragPreview(withVertex(selected.geometry, d.path, c));
+  };
+
+  const onDragEnd = info => {
+    const d = drag.current, c = coordOf(info);
+    drag.current = null; setDragPreview(null); setHoverVertex(false);
+    if (!d) return;
+    if (d.kind === 'draw') {
+      if (mode.endsWith('building')) {
+        const ring = rectangleRing(d.start, c ?? d.end ?? d.start);
+        if (lineLengthM([ring[0], ring[1]]) < MIN_BUILDING_M || lineLengthM([ring[1], ring[2]]) < MIN_BUILDING_M) {
+          setPoints([]); setError('Bina çok küçük; basılı tutup daha geniş bir dikdörtgen sürükleyin.'); return;
+        }
+        finishDrawing(ring.slice(0, -1)); return;
+      }
+      if (c) d.path.push(c);
+      const line = simplifyLine(d.path, 1.5);
+      if (line.length < 2 || lineLengthM(line) < MIN_ROAD_M) { setPoints([]); setError('Yol çok kısa; basılı tutup sürükleyin.'); return; }
+      finishDrawing(line); return;
+    }
+    if (!c || !selected) return;
+    if (d.kind === 'move') { patchSelected({}, shift(selected.geometry, c[0] - d.start[0], c[1] - d.start[1])); setMode('select'); }
+    else patchSelected({}, withVertex(selected.geometry, d.path, c));
+  };
+
+  const onMapHover = info => {
+    const over = !!info.object?.vertexPath;
+    if (over !== hoverVertex && !drag.current) setHoverVertex(over);
   };
 
   const save = async () => {
@@ -133,9 +201,33 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
       const data = await response.json();
       if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Kayıt doğrulanamadı.');
       setRegion(data); showCollection(data.collection); setDirty(false); history.current = []; setUndoCount(0);
-      setRegions(items => [...items.filter(item => item.id !== data.id), { id: data.id, name: data.name }]);
+      // Liste özeti GET /api/regions ile aynı alanları taşımalı (ekran 01 sürüm/tarih/kalite gösterir)
+      const summary = { id: data.id, name: data.name, revision: data.revision, updated_at: data.updated_at, quality: data.quality };
+      setRegions(items => [...items.filter(item => item.id !== data.id), summary]);
       setActiveRegionName(data.name);
     } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  };
+
+  // Haritada seçilen alanı yeni bir kayıtlı çalışma alanı olarak saklar ve düzenleyicide etkin yapar.
+  // Başarılıysa kaydın özetini, değilse null döndürür.
+  const saveNew = async (newName, collection) => {
+    const title = (newName ?? '').trim();
+    if (!title) { setError('Çalışma alanına bir ad verin.'); return null; }
+    if (dirty) { setError('Önce düzenleyicideki değişiklikleri kaydedin veya geri alın.'); return null; }
+    cancelAnalysis(); setBusy(true); setError('');
+    try {
+      const id = `study_${crypto.randomUUID()}`;
+      const response = await fetch(`${backendUrl}/api/regions/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ revision: 0, name: title, collection, coverage_reviewed: false }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Kayıt doğrulanamadı.');
+      reset(); setRegion(data); setName(data.name); setActiveRegionName(data.name);
+      showCollection(data.collection);
+      const summary = { id: data.id, name: data.name, revision: data.revision, updated_at: data.updated_at, quality: data.quality };
+      setRegions(items => [...items.filter(item => item.id !== data.id), summary]);
+      return summary;
+    } catch (e) { setError(e.message); return null; }
     finally { setBusy(false); }
   };
 
@@ -179,10 +271,11 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
   };
 
   return { region, regions, loadRegions, name, setName: value => { setName(value); setDirty(true); }, dirty, busy, selected, selectedId,
-    mode, points, vertex, undoCount, openRegion, reset, onMapClick, beginDrawing, finishDrawing,
+    mode, points, vertex, undoCount, openRegion, reset, onMapClick, saveNew, beginDrawing, finishDrawing: () => finishDrawing(),
+    onDragStart, onDrag, onDragEnd, onMapHover, dragPan, dragPreview,
     cancelDrawing: () => { setMode('select'); setPoints([]); setVertex(null); },
     removeLastPoint: () => setPoints(p => p.slice(0, -1)),
-    patchSelected, removeSelected, undo, save, nextUnreviewed, focusFeature, exportData, restorePrevious,
+    patchSelected, removeSelected, undo, save, replaceCollection: change, select: id => { setSelectedId(id); setMode('select'); }, nextUnreviewed, focusFeature, exportData, restorePrevious,
     beginMove: () => { cancelAnalysis(); setMode('move_feature'); setPoints([]); },
     coverageReviewed, setCoverageReviewed: value => { cancelAnalysis(); setCoverageReviewed(value); setDirty(true); } };
 }

@@ -1,9 +1,9 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from shapely.geometry import shape
 
-from osm_source import fetch_osm_source, parse_osm, supplement_buildings, _CACHE
+from osm_source import fetch_osm_source, is_vehicle_road, parse_osm, supplement_buildings, _CACHE
 
 
 BOUNDS = {"south": 0, "west": 0, "north": 5, "east": 5}
@@ -38,6 +38,16 @@ class OSMSourceTests(unittest.TestCase):
         self.assertEqual(props["oneway"], "-1")
         self.assertEqual(props["layer"], "1")
 
+    def test_traffic_signal_nodes_are_attached_to_roads(self):
+        data = {"elements": [
+            {"type": "node", "id": 2, "lat": 2, "lon": 2, "tags": {"highway": "traffic_signals"}},
+            {"type": "node", "id": 9, "lat": 3, "lon": 3, "tags": {"highway": "crossing"}},
+            {"type": "way", "id": 31, "nodes": [1, 2, 3],
+             "geometry": [{"lon": 1, "lat": 1}, {"lon": 2, "lat": 2}, {"lon": 3, "lat": 3}],
+             "tags": {"highway": "primary"}}]}
+        _, roads = parse_osm(data, BOUNDS)
+        self.assertEqual(roads[0]["properties"]["signal_nodes"], [2])
+
     def test_fallback_does_not_duplicate_original_buildings(self):
         def feature(i, coords):
             return {"type": "way", "id": i, "geometry": coords, "tags": {"building": "yes"}}
@@ -48,11 +58,37 @@ class OSMSourceTests(unittest.TestCase):
 
     def test_partial_overpass_response_is_rejected_and_not_cached(self):
         _CACHE.clear()
-        with patch("osm_source.requests.get") as post:
+        with patch("osm_source.requests.post") as post:
             post.return_value.json.return_value = {"elements": [], "remark": "runtime error: timeout"}
-            result = fetch_osm_source(BOUNDS)
+            result = fetch_osm_source(BOUNDS, refresh=True)
         self.assertIsNotNone(result["error"])
         self.assertEqual(_CACHE, {})
+
+    def test_one_working_mirror_is_enough(self):
+        _CACHE.clear()
+        ok = {"elements": [{"type": "way", "id": 1, "geometry": ring(1, 1, 2, 2), "tags": {"building": "yes"}}]}
+
+        def answer(url, **_):
+            response = MagicMock()
+            response.json.return_value = ok if "mail.ru" in url else {"elements": [], "remark": "timeout"}
+            return response
+        with patch("osm_source.requests.post", side_effect=answer), patch("osm_source._save_source"):
+            result = fetch_osm_source(BOUNDS, refresh=True)
+        self.assertIsNone(result["error"])
+        self.assertEqual(len(result["buildings"]), 1)
+        _CACHE.clear()
+
+    def test_footways_and_railways_are_not_vehicle_roads(self):
+        def way(i, highway):
+            return {"type": "way", "id": i, "nodes": [1, 2], "tags": {"highway": highway},
+                    "geometry": [{"lon": 1, "lat": 1}, {"lon": 2, "lat": 2}]}
+        _, roads = parse_osm({"elements": [way(1, "residential"), way(2, "footway"), way(3, "steps"),
+                                            way(4, "service"), way(5, "path")]}, BOUNDS)
+        self.assertEqual([r["properties"]["highway"] for r in roads], ["residential", "service"])
+        for cls in ("major_rail", "minor_rail", "service_rail", "pedestrian", "aerialway", "ferry"):
+            self.assertFalse(is_vehicle_road(cls), cls)
+        for cls in ("primary", "street", "street_limited", "secondary_link", "service"):
+            self.assertTrue(is_vehicle_road(cls), cls)
 
 
 if __name__ == "__main__":

@@ -103,6 +103,14 @@ def validate_collection(collection):
                 feature["properties"][dimension] = float(value)
             except (ValueError, TypeError):
                 raise HTTPException(422, f"{fid}: {dimension} pozitif, sonlu bir sayı olmalı.")
+        if props["type"] == "building" and props.get("floors") is not None:
+            fval = props.get("floors")
+            try:
+                if isinstance(fval, bool) or not math.isfinite(float(fval)) or not 0 < float(fval) <= 200:
+                    raise ValueError()
+                feature["properties"]["floors"] = float(fval)
+            except (ValueError, TypeError):
+                raise HTTPException(422, f"{fid}: floors 0 ile 200 arasında pozitif, sonlu bir sayı olmalı.")
     return result
 
 

@@ -12,6 +12,9 @@ export const DEFAULT_SPEED_MS = 13.9; // 50 km/sa (araştırma önerisindeki v0)
 export const NON_DRIVABLE = new Set([
   'footway', 'path', 'pedestrian', 'steps', 'cycleway', 'bridleway', 'corridor', 'track',
   'construction', 'proposed', 'raceway', 'bus_guideway', 'elevator', 'platform', 'escape',
+  'abandoned', 'razed', 'busway', 'via_ferrata',
+  // Mapbox Streets v8 yedek katmanındaki raylı sistem, teleferik ve feribot sınıfları
+  'major_rail', 'minor_rail', 'service_rail', 'aerialway', 'ferry', 'golf',
 ]);
 // Kavşakta öncelik sırası (büyük sayı = öncelikli).
 const CLASS_RANK = {
@@ -44,9 +47,31 @@ export function isDrivable(props) {
   return !['no', 'private'].includes(String(props.access ?? '').toLowerCase());
 }
 
-function lanesOf(props) {
-  const n = parseInt(props.lanes, 10);
-  return Number.isFinite(n) && n > 0 ? n : 1;
+// Yön başına şerit sayısı etikette yoksa SUMO netconvert'in OSM tür varsayılanları (osmNetconvert.typ.xml, numLanes)
+// kullanılır. Mapbox karosundan gelen yollarda etiket hiç olmadığı için bu tablo belirleyicidir.
+export const DEFAULT_LANES = Object.freeze({
+  motorway: 2, trunk: 2, primary: 2,
+  motorway_link: 1, trunk_link: 1, primary_link: 1, secondary: 1, secondary_link: 1, tertiary: 1, tertiary_link: 1,
+  unclassified: 1, residential: 1, living_street: 1, service: 1, street: 1,
+});
+export const MAX_LANES = 5;
+
+const positiveInt = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) && n > 0 ? n : null; };
+
+// Kenarın (çizim yönünde forward=true) yön başına şerit sayısı ve kaynağı ('tag' | 'default' | 'single').
+// Çift yönlü yolda `lanes` toplamdır: lanes:forward/backward yoksa yarıya bölünür (tek sayıda fazlası ileri yöne).
+export function directionLanes(props, oneway, forward, laneMode = 'osm') {
+  if (laneMode === 'single') return { lanes: 1, source: 'single' };
+  const clamp = (n) => Math.min(MAX_LANES, Math.max(1, n));
+  const dirTag = positiveInt(props[forward ? 'lanes:forward' : 'lanes:backward']);
+  if (dirTag) return { lanes: clamp(dirTag), source: 'tag' };
+  const total = positiveInt(props.lanes);
+  if (total) {
+    if (oneway) return { lanes: clamp(total), source: 'tag' };
+    const back = Math.max(1, Math.floor(total / 2));
+    return { lanes: clamp(forward ? Math.max(1, total - back) : back), source: 'tag' };
+  }
+  return { lanes: DEFAULT_LANES[props.highway ?? props.class] ?? 1, source: 'default' };
 }
 
 const levelKey = (p) => `${p.layer ?? '0'}|${p.bridge ?? 'no'}|${p.tunnel ?? 'no'}`;
@@ -154,6 +179,17 @@ function connectGeometrically(ways, uf, toleranceM) {
   });
 }
 
+// Şerit özeti (rapor/arayüz): çok şeritli kenar sayısı, şerit-km ve etiketten gelen şerit uzunluğu payı
+export function laneSummary(edges) {
+  let multiLaneEdges = 0, laneKm = 0, km = 0, taggedKm = 0;
+  for (const e of edges) {
+    if (e.lanes > 1) multiLaneEdges++;
+    laneKm += e.lanes * e.length / 1000; km += e.length / 1000;
+    if (e.laneSource === 'tag') taggedKm += e.length / 1000;
+  }
+  return { multiLaneEdges, laneKm, meanLanes: km ? laneKm / km : 1, laneTagShare: km ? taggedKm / km : 0 };
+}
+
 function cumulativeLengths(pts) {
   const cum = [0];
   for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
@@ -198,10 +234,52 @@ function stronglyConnected(nodeCount, out, edges) {
   return { comp, components: comps, largest: best, sizes };
 }
 
-// Grafın güçlü bağlılık özeti (kapatma/ekleme senaryolarının ağı bölüp bölmediğini görmek için).
+// Dış bağlantı kapıları (gateway): çalışma alanı sınırında kesilen yolların uçları.
+// Gerçekte bu yollar alanın dışında devam eder; araçlar buradan ağa girer veya ağdan çıkar (SUMO'daki
+// fringe/kordon yaklaşımı). Çekirdek ağ = en büyük güçlü bağlı bileşen; ayrıca
+//   (çekirdek ∪ giriş kapıları)'ndan ulaşılabilen VE (çekirdek ∪ çıkış kapıları)'na ulaşabilen düğümler korunur.
+// Böylece sınırda tek yönlü uçlar "çıkmaz" sayılıp atılmaz; içerideki gerçek çıkmazlar yine atılır.
+// Kapı yoksa sonuç eski kuralla aynıdır (yalnız en büyük güçlü bileşen).
+function coreNetwork(nodes, out, edges) {
+  const n = nodes.length, scc = stronglyConnected(n, out, edges);
+  const inc = nodes.map(() => []);
+  edges.forEach((e, i) => inc[e.to].push(i));
+  const reach = (seedFn, adj, next) => {
+    const seen = new Uint8Array(n), stack = [];
+    for (let i = 0; i < n; i++) if (seedFn(i)) { seen[i] = 1; stack.push(i); }
+    while (stack.length) { const u = stack.pop(); for (const ei of adj[u]) { const v = next(edges[ei]); if (!seen[v]) { seen[v] = 1; stack.push(v); } } }
+    return seen;
+  };
+  const core = (i) => scc.comp[i] === scc.largest;
+  const fwd = reach((i) => core(i) || !!nodes[i].gateway?.entry, out, (e) => e.to);
+  const bwd = reach((i) => core(i) || !!nodes[i].gateway?.exit, inc, (e) => e.from);
+  const keep = new Uint8Array(n);
+  let kept = 0;
+  for (let i = 0; i < n; i++) if (fwd[i] && bwd[i]) { keep[i] = 1; kept++; }
+  return { keep, kept, components: scc.components, gateways: nodes.filter((x) => x.gateway).length };
+}
+
+// Grafın bağlılık özeti (kapatma/ekleme senaryolarının ağı bölüp bölmediğini görmek için).
+// Kapı varsa bir düğümün çekirdeğe ya da bir kapıya giriş/çıkış yolu olması yeterlidir.
 export function connectivity(graph) {
-  const scc = stronglyConnected(graph.nodes.length, graph.out, graph.edges);
-  return { components: scc.components, largestNodes: scc.sizes[scc.largest] ?? 0, connected: scc.components <= 1 };
+  const net = coreNetwork(graph.nodes, graph.out, graph.edges);
+  return { components: net.components, largestNodes: net.kept, connected: net.kept === graph.nodes.length };
+}
+
+function distanceToRing(pt, ringXY) {
+  let best = Infinity;
+  for (let i = 0; i + 1 < ringXY.length; i++) best = Math.min(best, projectOnSegment(pt, ringXY[i], ringXY[i + 1]).distance);
+  return best;
+}
+
+// Tek komşulu (çıkmaz) ve sınıra `gatewayM` metreden yakın düğümleri kapı olarak işaretler.
+function markGateways(nodes, out, inc, edges, ringXY, gatewayM) {
+  nodes.forEach((n, i) => {
+    const neighbours = new Set([...out[i].map((ei) => edges[ei].to), ...inc[i].map((ei) => edges[ei].from)]);
+    if (neighbours.size !== 1 || distanceToRing([n.x, n.y], ringXY) > gatewayM) return;
+    const via = edges[out[i][0] ?? inc[i][0]];
+    n.gateway = { entry: out[i].length > 0, exit: inc[i].length > 0, highway: via.highway, lanes: via.lanes, rank: via.rank };
+  });
 }
 
 export function subgraph(graph, keepNode) {
@@ -213,7 +291,9 @@ export function subgraph(graph, keepNode) {
 }
 
 export function buildRoadGraph(features, options = {}) {
-  const { speedMode = 'fixed', fixedSpeed = DEFAULT_SPEED_MS, snapToleranceM = 1.5, pruneToMainComponent = true } = options;
+  // boundary: çalışma alanı halkası [[lon, lat], ...] ya da 'auto' (yolların sınırlayıcı kutusu); verilmezse kapı üretilmez.
+  const { speedMode = 'fixed', fixedSpeed = DEFAULT_SPEED_MS, snapToleranceM = 1.5, pruneToMainComponent = true,
+    boundary = null, gatewayM = 25, laneMode = 'osm' } = options;
   const roads = [];
   for (const f of features || []) {
     const props = f.properties || {};
@@ -274,30 +354,55 @@ export function buildRoadGraph(features, options = {}) {
       const to = nodeOf(uf.find(w.keys[breaks[b + 1]]), seg[seg.length - 1]);
       const length = polylineLength(seg);
       if (from === to || length <= 0) continue;
-      const make = (pts, f, t, tag) => ({
-        id: `${w.id}:${b}${tag}`, wayId: w.id, osmId: w.props.osm_id ?? null, name: w.props.name ?? null,
-        highway: hw, rank: CLASS_RANK[hw] ?? 1, lanes: lanesOf(w.props), from: f, to: t,
-        length, speed, freeFlowTime: length / speed, pts, cum: cumulativeLengths(pts),
-      });
+      const make = (pts, f, t, tag) => {
+        const ln = directionLanes(w.props, dir !== 0, tag === '+', laneMode);
+        return {
+          id: `${w.id}:${b}${tag}`, wayId: w.id, osmId: w.props.osm_id ?? null, name: w.props.name ?? null,
+          highway: hw, rank: CLASS_RANK[hw] ?? 1, lanes: ln.lanes, laneSource: ln.source, from: f, to: t,
+          length, speed, freeFlowTime: length / speed, pts, cum: cumulativeLengths(pts),
+        };
+      };
       if (dir >= 0) edges.push(make(seg, from, to, '+'));
       if (dir <= 0) edges.push(make([...seg].reverse(), to, from, '-'));
     }
   }
 
+  // OSM trafik ışıkları (signal_nodes): ışık çoğu zaman kavşak düğümüne değil dur çizgisine işaretlenir.
+  // Her graf düğümüne en yakın ışığın uzaklığı yazılır; kavşak sınıflandırması bunu kullanır (junctions.js).
+  const signalPts = [];
+  for (const w of ways) {
+    const ids = w.props.signal_nodes;
+    if (!w.hasIds || !Array.isArray(ids) || !ids.length) continue;
+    const set = new Set(ids.map((id) => `n${id}`));
+    w.keys.forEach((k, i) => { if (set.has(k)) signalPts.push(w.pts[i]); });
+  }
+  if (signalPts.length) {
+    for (const n of nodes) n.signalDistM = Math.min(...signalPts.map(([x, y]) => Math.hypot(x - n.x, y - n.y)));
+  }
+
   let graph = finalizeGraph(origin, nodes, edges);
-  const scc = stronglyConnected(nodes.length, graph.out, edges);
-  const inMain = (i) => scc.comp[i] === scc.largest;
+  if (boundary) {
+    const ring = boundary === 'auto'
+      ? [[lonMin, latMin], [lonMax, latMin], [lonMax, latMax], [lonMin, latMax], [lonMin, latMin]]
+      : boundary;
+    markGateways(nodes, graph.out, graph.inc, edges, ring.map(([lon, lat]) => proj.toXY(lon, lat)), gatewayM);
+  }
+  const scc = coreNetwork(nodes, graph.out, edges);
+  const inMain = (i) => scc.keep[i] === 1;
+  let mainNodes = 0, entries = 0, exits = 0;
+  nodes.forEach((n, i) => { if (!inMain(i)) return; mainNodes++; if (n.gateway?.entry) entries++; if (n.gateway?.exit) exits++; });
   const totalLength = edges.reduce((s, e) => s + e.length, 0);
   const mainLength = edges.reduce((s, e) => s + (inMain(e.from) && inMain(e.to) ? e.length : 0), 0);
   const report = {
     nodes: nodes.length, edges: edges.length, components: scc.components,
-    largestNodes: scc.sizes[scc.largest] ?? 0,
-    largestNodeShare: nodes.length ? scc.sizes[scc.largest] / nodes.length : 0,
+    largestNodes: mainNodes,
+    largestNodeShare: nodes.length ? mainNodes / nodes.length : 0,
     largestLengthShare: totalLength ? mainLength / totalLength : 0,
-    droppedEdges: 0,
+    droppedEdges: 0, gateways: scc.gateways, entryGateways: entries, exitGateways: exits, snapToleranceM,
+    laneMode, ...laneSummary(edges.filter((e) => inMain(e.from) && inMain(e.to))),
   };
   graph.report = report;
-  if (pruneToMainComponent && scc.components > 1) {
+  if (pruneToMainComponent && mainNodes < nodes.length) {
     graph = subgraph(graph, inMain);
     report.droppedEdges = edges.length - graph.edges.length;
     graph.report = report;

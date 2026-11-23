@@ -63,6 +63,9 @@ _ASYNC_HTTP_CLIENT: httpx.AsyncClient | None = None
 _ANALYZE_CACHE: dict[tuple, tuple[float, dict]] = {}
 _SAT_IMAGE_CACHE: dict[tuple, tuple[float, Image.Image]] = {}
 _ANALYZE_CACHE_TTL_S = 300.0
+# Overpass sunucularına (paralel) toplam bekleme süresi; ilk başarılı yanıt yerel arşive yazılır,
+# aynı bölge sonraki analizlerde ağa gitmeden okunur.
+OVERPASS_ANALYZE_TIMEOUT_S = 12.0
 
 
 def _get_async_client() -> httpx.AsyncClient:
@@ -202,7 +205,9 @@ async def analyze(req: AnalyzeRequest):
         asyncio.to_thread(_timed(fetch_mapbox_osm_vectors), bounds, MAPBOX_ACCESS_TOKEN, include_status=True)
     )
     source_task = (
-        asyncio.create_task(asyncio.to_thread(fetch_osm_source, bounds, network_timeout=4.0))
+        # YZ taraması da ~10 sn sürdüğünden Overpass'ı bu süre boyunca beklemek analizi uzatmaz;
+        # yoğun kent merkezlerinde (ör. Kızılay) 4 sn yetmediği için Mapbox yedeğine düşülüyordu.
+        asyncio.create_task(asyncio.to_thread(fetch_osm_source, bounds, network_timeout=OVERPASS_ANALYZE_TIMEOUT_S))
         if (req.include_ai or real_mapbox)
         else None
     )
@@ -311,6 +316,7 @@ async def analyze(req: AnalyzeRequest):
 
     t0 = time.perf_counter()
     osm_offset = None
+    gapfill_stats = {}
     # Yalnızca OSM sonucu, hibrit birleştirmeden etkilenmesin diye kopyalanır.
     osm_baseline = copy.deepcopy(osm_buildings + osm_roads)
     if roboflow_features:
@@ -322,6 +328,8 @@ async def analyze(req: AnalyzeRequest):
             min_gapfill_conf=req.confidence,
             osm_roads=osm_roads,
             bounds=bounds,
+            image=satellite_img,
+            stats=gapfill_stats,
         )
     else:
         hybrid_buildings = list(osm_buildings)
@@ -361,6 +369,7 @@ async def analyze(req: AnalyzeRequest):
             "review_status": "unreviewed",
             "osm_offset_m": {"east": osm_offset[2], "north": osm_offset[3]} if osm_offset else None,
             "osm_offset_applied": False,
+            "hybrid_gapfill": gapfill_stats or None,
             "ai_scan_scale": scale if req.include_ai else None,
             "total_features": len(final_features),
             "roboflow_error": roboflow_error,
@@ -452,8 +461,20 @@ async def get_roads(
     c_lat = latitude if latitude is not None else lat
     c_lon = longitude if longitude is not None else lon
     bounds = _resolve_road_bounds(south, west, north, east, c_lat, c_lon, zoom)
+    return JSONResponse(content=await _road_network(bounds))
+
+
+async def _road_network(bounds: dict) -> dict:
+    """Önce özgün OSM yollarını (Overpass/arşiv; düğüm kimlikli, bağlantısı doğru) dener,
+    olmazsa Mapbox vektör karolarına düşer."""
+    source = await asyncio.to_thread(fetch_osm_source, bounds, network_timeout=OVERPASS_ANALYZE_TIMEOUT_S)
+    if not source["error"] and source["roads"]:
+        return {"type": "FeatureCollection", "features": source["roads"],
+                "meta": {"source": "overpass_osm", "total_roads": len(source["roads"]), "bounds": bounds,
+                         "osm_from_snapshot": source.get("from_snapshot", False), "overpass_error": None}}
     road_geojson = await asyncio.to_thread(fetch_osm_roads_overpass, bounds, MAPBOX_ACCESS_TOKEN)
-    return JSONResponse(content=road_geojson)
+    road_geojson.setdefault("meta", {})["original_osm_error"] = source["error"]
+    return road_geojson
 
 
 @app.post("/api/roads")
@@ -466,8 +487,7 @@ async def post_roads(req: RoadsRequest):
         req.south, req.west, req.north, req.east,
         req.latitude, req.longitude, req.zoom
     )
-    road_geojson = await asyncio.to_thread(fetch_osm_roads_overpass, bounds, MAPBOX_ACCESS_TOKEN)
-    return JSONResponse(content=road_geojson)
+    return JSONResponse(content=await _road_network(bounds))
 
 
 # ── /api/search (Konum / Bölge Arama Endpoint'i) ─────────────────────────────

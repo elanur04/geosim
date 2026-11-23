@@ -23,6 +23,7 @@ import requests
 from requests.adapters import HTTPAdapter
 
 from prediction_pipeline import deduplicate_predictions, preserve_polygon, PIPELINE_VERSION
+from osm_source import is_vehicle_road, OVERPASS_ROAD_FILTER
 
 logger = logging.getLogger("vectorize")
 
@@ -1594,6 +1595,9 @@ def fetch_mapbox_osm_vectors(bounds: dict, mapbox_token: str, include_status: bo
                             unkeyed_polys.append(p)
 
                 elif lname == "road" and ftype == 2:
+                    # Yaya yolları, raylı sistemler (metro/tren), teleferik ve feribot araç yolu değildir.
+                    if not is_vehicle_road(props.get("class", "street")):
+                        continue
                     lines = _mvt_decode_rings(geom_ints, is_polygon=False)
                     for line in lines:
                         if len(line) < 2:
@@ -1614,6 +1618,14 @@ def fetch_mapbox_osm_vectors(bounds: dict, mapbox_token: str, include_status: bo
                                 road_class = str(props.get("class", "street"))
                                 road_name = props.get("name") or props.get("name_tr") or props.get("ref") or None
                                 width = HIGHWAY_WIDTH_MAP.get(road_class, 3)
+                                # Mapbox 'structure' (bridge/tunnel/ford/none) ve 'layer' alanları:
+                                # yol grafında alt/üst geçitlerin yüzey yollarına bağlanmasını önler.
+                                structure = str(props.get("structure") or "none")
+                                layer_val = props.get("layer")
+                                try:
+                                    layer_str = str(int(layer_val)) if layer_val is not None else "0"
+                                except (TypeError, ValueError):
+                                    layer_str = "0"
                                 road_features.append({
                                     "type": "Feature",
                                     "id": f"r_{len(road_features) + 1}",
@@ -1624,6 +1636,9 @@ def fetch_mapbox_osm_vectors(bounds: dict, mapbox_token: str, include_status: bo
                                         "class": road_class,
                                         "name": road_name,
                                         "oneway": str(props.get("oneway", "false")),
+                                        "bridge": "yes" if structure == "bridge" else "no",
+                                        "tunnel": "yes" if structure == "tunnel" else "no",
+                                        "layer": layer_str,
                                         "width": width,
                                         "color": [255, 140, 0],
                                     },
@@ -1811,6 +1826,56 @@ AI_GAPFILL_MIN_CONF      = 0.35  # Eklenecek AI binası için asgari güven
 AI_GAPFILL_MAX_OSM_COVER = 0.35  # AI poligonunun en fazla bu kadarı OSM ile örtülüyse OSM'de eksik sayılır
 AI_MATCH_MIN_OVERLAP     = 0.30  # OSM binasına AI güveni aktarmak için asgari örtüşme (küçük poligona göre)
 OSM_FRAGMENT_INSIDE      = 0.70  # AI binasının içinde kalan OSM poligonu, aynı binanın kısmi çizimidir
+# Yeni bina olarak eklenecek AI tespitleri için ek süzgeçler (yalnızca hibrit kolunu etkiler;
+# "yalnızca yapay zekâ" kolu ham model çıktısıyla kalır). Bu eşikler değerlendirmeden önce
+# dondurulmalı ve sonuç raporunda hibrit kuralının parçası olarak belirtilmelidir.
+AI_GAPFILL_MIN_AREA_M2    = 35.0  # Bundan küçük tespitler (araç, büfe, ağaç tepesi) bina sayılmaz
+AI_GAPFILL_MAX_VEGETATION = 0.40  # Poligon piksellerinin bu orandan fazlası bitki örtüsüyse eklenmez
+VEGETATION_EXG_MIN        = 0.05  # Normalize fazla yeşil indeksi (2G-R-B)/(R+G+B) eşiği
+
+
+def _mercator_y(lat: float) -> float:
+    return math.log(math.tan(math.pi / 4.0 + math.radians(lat) / 2.0))
+
+
+def polygon_vegetation_fraction(geom, image, bounds: dict) -> float | None:
+    """Poligonun kapladığı uydu görüntüsü piksellerinde bitki örtüsü oranını döndürür.
+
+    Bitki örtüsü, normalize fazla yeşil indeksi (ExG = (2G-R-B)/(R+G+B)) eşiğiyle belirlenir.
+    Görüntü, verilen sınır kutusunu Web Mercator'da kaplayan uydu görüntüsüdür.
+    """
+    if image is None or not bounds or geom is None or geom.is_empty:
+        return None
+    from shapely.geometry import Polygon as _Polygon, MultiPolygon as _MultiPolygon
+    arr = np.asarray(image)
+    if arr.ndim != 3 or arr.shape[2] < 3:
+        return None
+    h, w = arr.shape[:2]
+    west, east = float(bounds["west"]), float(bounds["east"])
+    y_north, y_south = _mercator_y(float(bounds["north"])), _mercator_y(float(bounds["south"]))
+
+    def to_px(coords):
+        return np.array([[(lon - west) / (east - west) * w, (y_north - _mercator_y(lat)) / (y_north - y_south) * h]
+                         for lon, lat in coords], dtype=np.float64)
+
+    polys = list(geom.geoms) if isinstance(geom, _MultiPolygon) else [geom]
+    rings = [to_px(p.exterior.coords) for p in polys if isinstance(p, _Polygon)]
+    if not rings:
+        return None
+    pts = np.vstack(rings)
+    x0, y0 = max(int(np.floor(pts[:, 0].min())), 0), max(int(np.floor(pts[:, 1].min())), 0)
+    x1, y1 = min(int(np.ceil(pts[:, 0].max())) + 1, w), min(int(np.ceil(pts[:, 1].max())) + 1, h)
+    if x1 <= x0 or y1 <= y0:
+        return None
+    mask = np.zeros((y1 - y0, x1 - x0), dtype=np.uint8)
+    cv2.fillPoly(mask, [np.round(r - [x0, y0]).astype(np.int32) for r in rings], 1)
+    inside = mask.astype(bool)
+    if not inside.any():
+        return None
+    crop = arr[y0:y1, x0:x1, :3].astype(np.float32)[inside]
+    r, g, b = crop[:, 0], crop[:, 1], crop[:, 2]
+    exg = (2.0 * g - r - b) / (r + g + b + 1e-6)
+    return float((exg > VEGETATION_EXG_MIN).mean())
 
 
 def merge_hybrid_buildings(
@@ -1820,9 +1885,16 @@ def merge_hybrid_buildings(
     osm_roads: list[dict] | None = None,
     bounds: dict | None = None,
     processing_profile: str = "conservative",
+    image=None,
+    stats: dict | None = None,
+    min_area_m2: float = AI_GAPFILL_MIN_AREA_M2,
+    max_vegetation: float = AI_GAPFILL_MAX_VEGETATION,
 ) -> list[dict]:
     """
     Hibrit Bina Birleştirici (OSM/Mapbox Gerçek Mimari Vektörler + Roboflow AI):
+    - Yeni eklenecek AI tespitleri en az min_area_m2 alanda olmalı; görüntü verilmişse
+      piksellerinin en fazla max_vegetation oranı bitki örtüsü olabilir (ağaç tepeleri).
+      stats sözlüğü verilirse eleme nedenleri sayılır.
     - OSM/Mapbox'tan gelen bina poligonlarını temel alır.
     - Roboflow AI poligonlarıyla anlamlı ölçüde örtüşen OSM binalarına gerçek AI
       güven skorunu (ai_confidence) aktarır.
@@ -1830,14 +1902,47 @@ def merge_hybrid_buildings(
       İstanbul dışı şehirler) binayı ekler; yol koridorlarıyla veya mevcut binalarla
       üst üste binmesini engeller.
     """
-    if not osm_buildings:
-        return [
-            f for f in roboflow_buildings
-            if float(f.get("properties", {}).get("ai_confidence") or 0) >= min_gapfill_conf
-        ]
-
     from shapely.geometry import Polygon, MultiPolygon, shape
     from shapely.strtree import STRtree
+
+    if image is not None and not isinstance(image, np.ndarray):
+        image = np.asarray(image.convert("RGB") if hasattr(image, "convert") else image)  # bir kez dönüştür
+    if stats is not None:
+        stats.update({"rejected_small": 0, "rejected_vegetation": 0, "added": 0,
+                      "min_area_m2": min_area_m2, "max_vegetation": max_vegetation,
+                      "vegetation_checked": image is not None})
+
+    def gapfill_rejection(geom) -> str | None:
+        """Yeni bina adayı alan veya bitki örtüsü süzgecine takılırsa nedenini döndürür."""
+        lat = ((float(bounds["north"]) + float(bounds["south"])) / 2.0) if bounds else geom.centroid.y
+        if geom.area * (111_320.0 ** 2) * math.cos(math.radians(lat)) < min_area_m2:
+            return "rejected_small"
+        if image is not None and bounds:
+            veg = polygon_vegetation_fraction(geom, image, bounds)
+            if veg is not None and veg > max_vegetation:
+                return "rejected_vegetation"
+        return None
+
+    def count(reason):
+        if stats is not None:
+            stats[reason] += 1
+
+    if not osm_buildings:
+        result = []
+        for f in roboflow_buildings:
+            if float(f.get("properties", {}).get("ai_confidence") or 0) < min_gapfill_conf:
+                continue
+            try:
+                reason = gapfill_rejection(shape(f["geometry"]))
+            except Exception:
+                continue
+            if reason:
+                count(reason)
+                continue
+            result.append(f)
+        if stats is not None:
+            stats["added"] = len(result)
+        return result
 
     osm_geoms = []
     valid_osm = []
@@ -1921,6 +2026,11 @@ def merge_hybrid_buildings(
         if osm_cover >= 0.25:
             continue
 
+        reason = gapfill_rejection(rf_g)
+        if reason:
+            count(reason)
+            continue
+
         has_blocking_osm = False
         for i, inter in overlaps:
             small_ratio = inter / max(min(osm_geoms[i].area, rf_area), 1e-12)
@@ -1994,6 +2104,8 @@ def merge_hybrid_buildings(
         merged.append(rf_copy)
         accepted_geoms.append(cand_g)
         accepted_bounds.append((cx0, cy0, cx1, cy1))
+        if stats is not None:
+            stats["added"] += 1
 
     return merged
 
@@ -2068,7 +2180,7 @@ def fetch_osm_roads_overpass(
         overpass_query = (
             f"[out:json][timeout:{max(1, int(timeout))}];"
             f"("
-            f'way["highway"]({south},{west},{north},{east});'
+            f'way{OVERPASS_ROAD_FILTER}({south},{west},{north},{east});'
             f");"
             f"out geom;"
         )
@@ -2133,6 +2245,8 @@ def fetch_osm_roads_overpass(
                         "name": road_name,
                         "oneway": tags.get("oneway", "no"),
                         "lanes": tags.get("lanes"),
+                        "lanes:forward": tags.get("lanes:forward"),
+                        "lanes:backward": tags.get("lanes:backward"),
                         "surface": tags.get("surface"),
                         "width": width,
                         "color": [255, 140, 0],

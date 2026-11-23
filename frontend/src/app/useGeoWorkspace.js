@@ -1,0 +1,457 @@
+// Uygulamanın paylaşılan durumu: analiz, arama, düzenleyici, alan seçimi, simülasyona aktarım,
+// canlı simülasyon ve deney koşuları. Ekranlar bu durumu WorkspaceContext üzerinden okur.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FlyToInterpolator } from '@deck.gl/core';
+import useRegionWorkspace from '../components/map/useRegionWorkspace';
+import useTrafficSimulation from '../simulation/useTrafficSimulation';
+import useExperimentBatch from '../simulation/useExperimentBatch';
+import {
+  BACKEND_URL, INITIAL_VIEW, MAPBOX_TOKEN, HAS_MAPBOX, MODEL_PROVIDER, MODEL_CONFIDENCE, STUDY_DENSITIES,
+  buildingSource, formatApiDetail, friendlyError, getViewportBoundingBox,
+} from './constants';
+import { clipCollectionToArea, closeRing, polygonIssues, rectangleRing, ringBounds } from './geometry';
+
+export const FROZEN_MODEL_KEY = 'geosim.frozenModel';
+
+export function readFrozenModel() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(FROZEN_MODEL_KEY));
+    if (raw && typeof raw.provider === 'string' && Number.isFinite(Number(raw.threshold))) {
+      return { ...raw, threshold: Number(raw.threshold) };
+    }
+  } catch { /* depolama kapalı veya bozuk */ }
+  return null;
+}
+
+const splitMulti = features => features.flatMap(f => (f.geometry?.type === 'MultiLineString'
+  ? f.geometry.coordinates.map((coordinates, i) => ({ ...f, id: `${f.id}#${i}`, geometry: { type: 'LineString', coordinates } }))
+  : [f]));
+
+export default function useGeoWorkspace() {
+  // Etkin ekran adres çubuğunda (#/07) tutulur; geri/ileri tuşları ekranlar arasında gezinir
+  const hashScreen = () => {
+    const n = Number(window.location.hash.replace(/^#\/?/, ''));
+    return Number.isInteger(n) && n >= 1 && n <= 16 ? n : 1;
+  };
+  const [screen, setScreenState] = useState(hashScreen);
+  const setScreen = useCallback(n => {
+    setScreenState(n);
+    const hash = `#/${String(n).padStart(2, '0')}`;
+    if (window.location.hash !== hash) window.history.pushState(null, '', hash);
+  }, []);
+  useEffect(() => {
+    const onPop = () => setScreenState(hashScreen());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  const [viewState, setViewState] = useState(INITIAL_VIEW);
+  const [basemap, setBasemap] = useState('mapbox');
+  const [geoJson, setGeoJson] = useState(null);
+  const [roadsGeoJson, setRoadsGeoJson] = useState(null);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isAiEnriching, setIsAiEnriching] = useState(false);
+  const [isLoadingRoads, setIsLoadingRoads] = useState(false);
+  const [error, setErrorRaw] = useState('');
+  const [toast, setToast] = useState(null);
+  const [regionName, setRegionName] = useState('İstanbul / Balat');
+  const [analysisLog, setAnalysisLog] = useState([]);
+  const [backendOnline, setBackendOnline] = useState(null);
+  const [evaluation, setEvaluation] = useState(null); // referans çizimden gelen F1 ölçüm raporu
+  const [frozenModel, setFrozenModelState] = useState(readFrozenModel);
+  const aiAbortRef = useRef(null);
+  const toastTimer = useRef(null);
+  const clearRegionScopedRef = useRef(null);
+
+  const setFrozenModel = useCallback(value => {
+    setFrozenModelState(value ?? null);
+    try {
+      if (value) localStorage.setItem(FROZEN_MODEL_KEY, JSON.stringify(value));
+      else localStorage.removeItem(FROZEN_MODEL_KEY);
+    } catch { /* depolama kapalı */ }
+  }, []);
+
+  const setError = useCallback(message => setErrorRaw(friendlyError(message)), []);
+  const notify = useCallback((text, kind = 'info') => {
+    clearTimeout(toastTimer.current);
+    setToast({ text: friendlyError(text), kind });
+    toastTimer.current = setTimeout(() => setToast(null), 4200);
+  }, []);
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
+
+  const cancelAnalysis = useCallback(() => {
+    aiAbortRef.current?.abort();
+    setIsAnalyzing(false); setIsAiEnriching(false);
+  }, []);
+
+  const editor = useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJson, setViewState, setError,
+    setActiveRegionName: setRegionName, cancelAnalysis, backendUrl: BACKEND_URL });
+  const { region: savedRegion, dirty: hasEdits, reset: resetWorkspace } = editor;
+
+  // Backend erişilebilirliği (üst bardaki durum göstergesi)
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`${BACKEND_URL}/model-status`, { signal: controller.signal })
+      .then(r => setBackendOnline(r.ok)).catch(e => { if (e.name !== 'AbortError') setBackendOnline(false); });
+    return () => controller.abort();
+  }, []);
+
+  // ── Analiz: 1) anında vektör katmanı, 2) arka planda YZ zenginleştirmesi ──
+  const analyze = useCallback(async ({ lat, lon, zoom = 17, name } = {}) => {
+    if (hasEdits) { notify('Yeni taramadan önce düzenlemeleri kaydedin veya geri alın.', 'error'); return; }
+    resetWorkspace();
+    clearRegionScopedRef.current?.();
+    aiAbortRef.current?.abort();
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
+    const targetLat = lat ?? viewState.latitude, targetLon = lon ?? viewState.longitude;
+    const targetZoom = zoom ?? (viewState.zoom < 16 ? 17 : viewState.zoom);
+    if (name) setRegionName(name);
+    setIsAnalyzing(true); setError('');
+    setGeoJson(null); setRoadsGeoJson(null);
+    setViewState(prev => ({ ...prev, latitude: targetLat, longitude: targetLon, zoom: targetZoom,
+      transitionDuration: 900, transitionInterpolator: new FlyToInterpolator() }));
+
+    const t0 = performance.now();
+    const request = body => fetch(`${BACKEND_URL}/analyze`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ latitude: targetLat, longitude: targetLon, zoom: targetZoom, ...body }), signal: controller.signal });
+    try {
+      const fastResp = await request({ include_ai: false });
+      if (!fastResp.ok) {
+        const errData = await fastResp.json().catch(() => ({}));
+        throw new Error(formatApiDetail(errData.detail, `Sunucu hatası: ${fastResp.status}`));
+      }
+      const fastData = await fastResp.json();
+      setGeoJson(fastData);
+      setRoadsGeoJson({ type: 'FeatureCollection', features: fastData.features?.filter(f => f.properties?.type === 'road') ?? [] });
+      setIsAnalyzing(false); setBackendOnline(true);
+      const fastMs = performance.now() - t0;
+
+      setIsAiEnriching(true);
+      const activeModel = readFrozenModel() ?? frozenModel;
+      const modelProvider = activeModel?.provider || MODEL_PROVIDER;
+      const modelConfidence = Number.isFinite(activeModel?.threshold) ? activeModel.threshold : MODEL_CONFIDENCE;
+      const aiResp = await request({ include_ai: true, model_provider: modelProvider, confidence: modelConfidence, processing_profile: 'conservative' });
+      if (!aiResp.ok) {
+        const detail = await aiResp.json().catch(() => ({}));
+        throw new Error(formatApiDetail(detail.detail, `Ayrıntılı analiz tamamlanamadı: ${aiResp.status}`));
+      }
+      const aiData = await aiResp.json();
+      setGeoJson(aiData);
+      const issues = [];
+      if (aiData.meta?.roboflow_error) issues.push(aiData.meta.roboflow_error);
+      if (aiData.meta?.osm_source_error) issues.push('OSM sunucusuna ulaşılamadı; yedek vektör katmanı kullanılıyor.');
+      if (aiData.meta?.failed_tiles) issues.push(`${aiData.meta.failed_tiles} görüntü karosu taranamadı; sonuç eksik olabilir.`);
+      setError(issues.join(' '));
+      const aiRoads = aiData.features?.filter(f => f.properties?.type === 'road') ?? [];
+      if (aiRoads.length) setRoadsGeoJson({ type: 'FeatureCollection', features: aiRoads });
+      setAnalysisLog(log => [{ at: new Date().toISOString(), region: name ?? null, lat: targetLat, lon: targetLon,
+        fastMs, totalMs: performance.now() - t0, serverS: aiData.meta?.timings?.total_s ?? null,
+        features: aiData.features?.length ?? 0, failedTiles: aiData.meta?.failed_tiles ?? 0 }, ...log].slice(0, 20));
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      setError(err.message || 'Bağlantı hatası.');
+      if (/fetch/i.test(err.message)) setBackendOnline(false);
+    } finally {
+      if (aiAbortRef.current === controller) { setIsAnalyzing(false); setIsAiEnriching(false); }
+    }
+  }, [viewState.latitude, viewState.longitude, viewState.zoom, hasEdits, resetWorkspace, setError, notify, frozenModel]);
+
+  // İlk açılışta Balat'ı yükle
+  useEffect(() => {
+    analyze({ lat: INITIAL_VIEW.latitude, lon: INITIAL_VIEW.longitude, zoom: INITIAL_VIEW.zoom, name: 'İstanbul / Balat' });
+    return () => aiAbortRef.current?.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const fetchRoads = useCallback(async () => {
+    if (savedRegion || hasEdits) { notify('Kayıtlı çalışma alanındaki yollar korunuyor; eksik yolu düzenleyicide çizebilirsiniz.'); return; }
+    setIsLoadingRoads(true);
+    const { latitude: lat, longitude: lon } = viewState, zoom = viewState.zoom < 16 ? 17 : viewState.zoom;
+    const params = new URLSearchParams({ ...getViewportBoundingBox(lat, lon, zoom), lat, lon, zoom });
+    try {
+      const response = await fetch(`${BACKEND_URL}/api/roads?${params}`);
+      if (!response.ok) throw new Error(`Yol verisi alınamadı: ${response.status}`);
+      const data = await response.json();
+      setRoadsGeoJson(data);
+      if (data.meta?.overpass_error) setError('Yol verisi eksik: ' + data.meta.overpass_error);
+    } catch (err) { setError(err.message || 'Yol verisi alınamadı.'); }
+    finally { setIsLoadingRoads(false); }
+  }, [viewState, savedRegion, hasEdits, setError, notify]);
+
+  // ── Konum arama (koordinat → backend → Mapbox yedeği) ──
+  const searchLocations = useCallback(async query => {
+    const q = (query || '').trim();
+    if (q.length < 2) return [];
+    const parts = q.replace(';', ',').split(',').map(s => s.trim()).filter(Boolean);
+    if (parts.length === 2) {
+      const [cLat, cLon] = parts.map(Number);
+      if (Number.isFinite(cLat) && Number.isFinite(cLon) && Math.abs(cLat) <= 85 && Math.abs(cLon) <= 180) {
+        return [{ id: `coord_${cLat}_${cLon}`, name: `${cLat.toFixed(5)}, ${cLon.toFixed(5)}`, full_name: 'Koordinat noktası', lat: cLat, lon: cLon, zoom: 17 }];
+      }
+    }
+    try {
+      const resp = await fetch(`${BACKEND_URL}/api/search?q=${encodeURIComponent(q)}&limit=6`);
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.results?.length) return data.results;
+      }
+    } catch { /* Mapbox yedeğine geç */ }
+    if (HAS_MAPBOX) {
+      try {
+        const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(q)}.json?access_token=${MAPBOX_TOKEN}&language=tr&limit=6&types=poi,address,neighborhood,locality,place,district,region`;
+        const resp = await fetch(url);
+        if (resp.ok) {
+          const data = await resp.json();
+          return (data.features || []).map((f, i) => ({ id: f.id || `mb_${i}`, name: f.text_tr || f.text || q,
+            full_name: f.place_name_tr || f.place_name || q, lat: f.center[1], lon: f.center[0], zoom: 17 }));
+        }
+      } catch { /* sonuç yok */ }
+    }
+    return [];
+  }, []);
+
+  // ── Türetilmiş katmanlar ──
+  const { buildings, roads, counts } = useMemo(() => {
+    const b = [], analyzeRoads = [];
+    const bySource = { osm: 0, ai: 0, manual: 0 };
+    let idx = 0;
+    for (const f of geoJson?.features ?? []) {
+      const t = f.properties?.type;
+      if (t === 'building') {
+        const source = buildingSource(f.properties);
+        bySource[source]++;
+        b.push({ ...f, properties: { ...f.properties, _idx: idx++, _source: source } });
+      } else if (t === 'road') analyzeRoads.push(f);
+    }
+    const rawRoads = roadsGeoJson?.features?.length ? roadsGeoJson.features : analyzeRoads;
+    const r = splitMulti(rawRoads);
+    return { buildings: b, roads: r, counts: { building: b.length, road: rawRoads.length, segments: r.length, ...bySource } };
+  }, [geoJson, roadsGeoJson]);
+
+  // ── Alan seçimi (A-01) ──
+  const [selectionTool, setSelectionTool] = useState('rectangle');
+  const [selectionDraft, setSelectionDraft] = useState([]);
+  const [selectionActive, setSelectionActive] = useState(false);
+  const [area, setArea] = useState(null);
+
+  const startSelection = useCallback(tool => { setSelectionTool(tool); setSelectionDraft([]); setSelectionActive(true); }, []);
+  const cancelSelection = useCallback(() => { setSelectionDraft([]); setSelectionActive(false); }, []);
+  const commitArea = useCallback((ring, kind) => {
+    setArea({ id: 'A-01', kind, ring, createdAt: new Date().toISOString() });
+    setSelectionDraft([]); setSelectionActive(false);
+  }, []);
+  const selectionClick = useCallback(coordinate => {
+    if (!selectionActive || !coordinate) return false;
+    const pt = coordinate.slice(0, 2);
+    if (selectionTool === 'rectangle') {
+      if (!selectionDraft.length) setSelectionDraft([pt]);
+      else commitArea(rectangleRing(selectionDraft[0], pt), 'Dikdörtgen');
+    } else setSelectionDraft(d => [...d, pt]);
+    return true;
+  }, [selectionActive, selectionTool, selectionDraft, commitArea]);
+  const finishPolygon = useCallback(() => {
+    const ring = closeRing(selectionDraft);
+    if (!ring || selectionDraft.length < 3) { notify('Poligon için en az üç köşe seçin.', 'error'); return; }
+    commitArea(ring, 'Poligon');
+  }, [selectionDraft, commitArea, notify]);
+  const selectView = useCallback(() => {
+    // Görünen alanın ortasındaki kareyi seçer (hızlı başlangıç)
+    const b = getViewportBoundingBox(viewState.latitude, viewState.longitude, viewState.zoom, 700, 700);
+    commitArea(rectangleRing([b.west, b.north], [b.east, b.south]), 'Dikdörtgen');
+  }, [viewState, commitArea]);
+
+  const areaContent = useMemo(() => {
+    if (!area || !geoJson) return null;
+    const features = [...buildings, ...roads.map(r => ({ ...r, properties: { ...r.properties, type: 'road' } }))];
+    return clipCollectionToArea(features, area.ring);
+  }, [area, geoJson, buildings, roads]);
+
+  // ── Seçili alanı kullanıcının adlandırdığı yeni bir çalışma alanı olarak kaydetme ──
+  // Alan içindeki binalar ve sınırda kırpılmış yollar saklanır; alan sınırı meta verisinde tutulur,
+  // böylece kayıt yeniden açıldığında aynı sınır seçili gelir.
+  const saveArea = useCallback(async name => {
+    if (!area || !areaContent) { notify('Önce haritada bir alan seçin.', 'error'); return null; }
+    if (isAnalyzing || isAiEnriching) { notify('Analiz bitince kaydedin; aksi halde yapay zekâ binaları eksik kalır.', 'error'); return null; }
+    const ids = new Set();
+    let skipped = 0;
+    const features = [];
+    for (const f of [...areaContent.buildings, ...areaContent.roads]) {
+      if (f.properties.type === 'building' && polygonIssues(f.geometry).length) { skipped++; continue; }
+      let id = String(f.id ?? `f_${features.length}`);
+      while (ids.has(id)) id = `${id}_`;
+      ids.add(id);
+      const properties = Object.fromEntries(Object.entries(f.properties).filter(([k, v]) => !k.startsWith('_') && v !== undefined));
+      features.push({ type: 'Feature', id, geometry: f.geometry, properties });
+    }
+    const collection = { type: 'FeatureCollection', features,
+      meta: { ...(geoJson?.meta ?? {}), bounds: ringBounds(area.ring), area_ring: area.ring, area_kind: area.kind, source_region: regionName } };
+    const saved = await editor.saveNew(name, collection);
+    if (saved) notify(`"${saved.name}" kaydedildi${skipped ? ` · ${skipped} geçersiz bina sınırı atlandı` : ''}.`);
+    return saved;
+  }, [area, areaContent, isAnalyzing, isAiEnriching, geoJson, regionName, editor, notify]);
+
+  // Kayıtlı çalışma alanı açılınca (veya yeni kaydedilince) alan sınırını geri yükle
+  const savedRing = savedRegion?.collection?.meta?.area_ring;
+  useEffect(() => {
+    if (Array.isArray(savedRing) && savedRing.length >= 4) {
+      setArea(a => (a && JSON.stringify(a.ring) === JSON.stringify(savedRing) ? a
+        : { id: 'A-01', kind: savedRegion.collection.meta.area_kind ?? 'Kayıtlı alan', ring: savedRing, createdAt: savedRegion.updated_at }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedRegion?.id, savedRing]);
+
+  // ── Simülasyona aktarım: alan, geometri sürümüyle birlikte dondurulur ──
+  const [transfer, setTransfer] = useState(null);
+  const transferArea = useCallback(({ purpose, studyName, area: override } = {}) => {
+    const a = override ?? area;
+    const content = override
+      ? clipCollectionToArea([...buildings, ...roads.map(r => ({ ...r, properties: { ...r.properties, type: 'road' } }))], override.ring)
+      : areaContent;
+    if (!a || !content) { notify('Önce haritada bir çalışma alanı seçin.', 'error'); return false; }
+    if (content.roads.length < 2) { notify('Seçili alanda simülasyon için yeterli yol yok.', 'error'); return false; }
+    if (override) setArea(override);
+    setTransfer({
+      id: a.id, regionName, ring: a.ring, bounds: ringBounds(a.ring), kind: a.kind,
+      roads: content.roads, buildings: content.buildings, clippedRoads: content.clippedRoads,
+      revision: savedRegion?.revision ?? null, regionId: savedRegion?.id ?? null, unsaved: hasEdits,
+      sourceGeoJson: geoJson, sourceRoadsGeoJson: roadsGeoJson, sourceEditCount: editor.undoCount,
+      sourceRun: geoJson?.meta?.analysis_run_id ?? null, osmLayer: geoJson?.meta?.osm_layer_source ?? null,
+      failedTiles: geoJson?.meta?.failed_tiles ?? 0, purpose: purpose ?? 'Keşifsel simülasyon',
+      studyName: studyName ?? `${regionName} · ulaşım senaryoları`, at: new Date().toISOString(),
+    });
+    return true;
+  }, [area, areaContent, buildings, roads, regionName, savedRegion, hasEdits, geoJson, roadsGeoJson, editor.undoCount, notify]);
+
+  const transferStale = useMemo(() => {
+    if (!transfer) return false;
+    if (area && transfer.ring !== area.ring) return true;
+    if (transfer.sourceGeoJson && geoJson && transfer.sourceGeoJson !== geoJson) return true;
+    if (transfer.sourceRoadsGeoJson && roadsGeoJson && transfer.sourceRoadsGeoJson !== roadsGeoJson) return true;
+    if ((savedRegion?.id ?? null) !== (transfer.regionId ?? null)) return true;
+    if ((savedRegion?.revision ?? null) !== (transfer.revision ?? null)) return true;
+    if (hasEdits && transfer.sourceEditCount !== editor.undoCount) return true;
+    return false;
+  }, [transfer, area, geoJson, roadsGeoJson, savedRegion?.id, savedRegion?.revision, hasEdits, editor.undoCount]);
+
+  // Düzenleyiciden simülasyona geçiş: seçili alan varsa o, yoksa kayıtlı sınır, o da yoksa haritanın tamamı aktarılır
+  const transferEditorMap = useCallback(() => {
+    if (editor.mode !== 'select') { notify('Önce çizimi bitirin veya iptal edin.', 'error'); return false; }
+    if (area) return transferArea();
+    const b = geoJson?.meta?.bounds;
+    if (!b) { notify('Simülasyon için önce bir alan seçin.', 'error'); return false; }
+    return transferArea({ area: { id: 'A-01', kind: 'Haritanın tamamı', ring: rectangleRing([b.west, b.north], [b.east, b.south]), createdAt: new Date().toISOString() } });
+  }, [editor.mode, area, geoJson, transferArea, notify]);
+
+  const simRoads = transfer?.roads ?? roads;
+  const simBuildings = transfer?.buildings ?? buildings;
+  const simBoundary = transfer?.ring ?? null; // aktarılan alanın sınırı; yoksa yolların kutusu ('auto')
+  const sim = useTrafficSimulation({ roads: simRoads, buildings: simBuildings, enabled: simRoads.length > 1, initialRate: STUDY_DENSITIES.medium,
+    boundary: simBoundary });
+  const batch = useExperimentBatch('geosim.batch.main');
+  const floorsBatch = useExperimentBatch('geosim.batch.floors'); // S0 · tüm katlar = 1 duyarlılık kolu
+  const osmBatch = useExperimentBatch('geosim.batch.osm'); // S0 · yalnızca özgün OSM haritası kolu
+
+  // Bölge değiştiğinde önceki bölgeye ait seçim, aktarım, deney ve doğruluk sonuçlarını temizle (QA-01/02)
+  clearRegionScopedRef.current = () => {
+    setArea(null);
+    setSelectionDraft([]);
+    setSelectionActive(false);
+    setTransfer(null);
+    setEvaluation(null);
+    batch.clear();
+    floorsBatch.clear();
+    osmBatch.clear();
+  };
+
+  const prevRegionIdRef = useRef(null);
+  useEffect(() => {
+    const nextId = savedRegion?.id ?? null;
+    if (prevRegionIdRef.current && nextId && prevRegionIdRef.current !== nextId) {
+      setTransfer(null);
+      setEvaluation(null);
+      batch.clear();
+      floorsBatch.clear();
+      osmBatch.clear();
+    }
+    prevRegionIdRef.current = nextId;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedRegion?.id]);
+
+  // Ölçüm penceresi bitince canlı oynatmayı durdur (60 sn ısınma + 300 sn ölçüm)
+  const { status: simStatus, pause: simPause, live: simLive } = sim;
+  useEffect(() => {
+    if (simStatus === 'playing' && simLive && simLive.t >= simLive.warmup + simLive.measure) simPause();
+  }, [simStatus, simLive, simPause]);
+
+  // Bilimsel deney uygunluk kontrolü (QA-14)
+  const scientificIssues = useMemo(() => {
+    const list = [];
+    if (!transfer) list.push('Simülasyona aktarılmış dondurulmuş çalışma alanı yok.');
+    else {
+      if (transfer.osmLayer !== 'original_osm') list.push('Özgün OSM katmanı gerekli (Mapbox yedeği kullanılamaz).');
+      if (transfer.failedTiles) list.push(`${transfer.failedTiles} eksik görüntü karosu var.`);
+      if (!transfer.sourceRun) list.push('Analiz arşiv kimliği eksik.');
+      if (transferStale) list.push('Harita aktarımdan sonra değişti; yeniden aktarılmalı.');
+    }
+    return list;
+  }, [transfer, transferStale]);
+  const scientificEligible = scientificIssues.length === 0;
+
+  const startBatch = useCallback(({ seeds, densities = STUDY_DENSITIES, scenarios, floorsMode, target = 'main', mode, windowRole } = {}) => {
+    if (simRoads.length < 2) { notify('Deney için önce bir alanı simülasyona aktarın.', 'error'); return false; }
+    const requestedScientific = mode === 'scientific' || (mode !== 'exploratory' && transfer?.purpose?.startsWith('Bilimsel'));
+    if (requestedScientific && !scientificEligible) {
+      notify(`Bilimsel deney başlatılamadı: ${scientificIssues[0]}`, 'error');
+      return false;
+    }
+    // Yalnızca özgün OSM kolu (QA-13): Mapbox ekleri ve YZ binaları ayıklanır
+    const armBuildings = target === 'osm'
+      ? simBuildings.filter(b => b.properties?.source === 'osm' && b.properties?.geometry_source !== 'mapbox_vector' && !b.properties?.osm_fallback)
+      : simBuildings;
+    const arm = target === 'floors' ? 'floors_one' : target === 'osm' ? 'osm_only' : 'main';
+    const runner = target === 'floors' ? floorsBatch : target === 'osm' ? osmBatch : batch;
+    const activeModel = readFrozenModel() ?? frozenModel;
+    const snapshot = {
+      arm,
+      mode: requestedScientific ? 'scientific' : 'exploratory',
+      windowRole: windowRole ?? (requestedScientific ? 'T2' : 'exploratory'),
+      regionName: transfer?.regionName ?? regionName,
+      regionId: transfer?.regionId ?? savedRegion?.id ?? null,
+      revision: transfer?.revision ?? savedRegion?.revision ?? null,
+      sourceRun: transfer?.sourceRun ?? geoJson?.meta?.analysis_run_id ?? null,
+      osmLayer: transfer?.osmLayer ?? geoJson?.meta?.osm_layer_source ?? null,
+      failedTiles: transfer?.failedTiles ?? geoJson?.meta?.failed_tiles ?? 0,
+      area: transfer ? { id: transfer.id, kind: transfer.kind, ring: transfer.ring, revision: transfer.revision, transferred_at: transfer.at, purpose: transfer.purpose, buildings: armBuildings.length, roads: simRoads.length, clipped_roads: transfer.clippedRoads } : null,
+      model: activeModel ? { provider: activeModel.provider, threshold: activeModel.threshold, weights_sha256: activeModel.weights_sha256 ?? null } : { provider: geoJson?.meta?.model_provider ?? MODEL_PROVIDER, threshold: MODEL_CONFIDENCE, weights_sha256: null },
+      simSettings: {
+        floorsMode: floorsMode ?? sim.settings.floorsMode,
+        closeWayId: sim.settings.closeWayId ?? null,
+        routing: sim.settings.routing,
+        laneMode: sim.settings.laneMode,
+        junctionControl: sim.settings.junctionControl,
+        densities,
+        seeds,
+      },
+    };
+    runner.start({
+      arm, snapshot, roads: simRoads, buildings: armBuildings,
+      floorsMode: floorsMode ?? sim.settings.floorsMode,
+      closeWayId: sim.settings.closeWayId, densities, seeds, scenarios,
+      boundary: simBoundary ?? undefined, routing: sim.settings.routing,
+      laneMode: sim.settings.laneMode, junctionControl: sim.settings.junctionControl,
+    });
+    return true;
+  }, [simRoads, simBuildings, simBoundary, transfer, scientificEligible, scientificIssues, regionName, savedRegion, geoJson, frozenModel,
+    sim.settings.floorsMode, sim.settings.closeWayId, sim.settings.routing, sim.settings.laneMode, sim.settings.junctionControl,
+    batch, floorsBatch, osmBatch, notify]);
+
+  return {
+    screen, setScreen, viewState, setViewState, basemap, setBasemap,
+    geoJson, roadsGeoJson, buildings, roads, counts, meta: geoJson?.meta ?? null,
+    isAnalyzing, isAiEnriching, isLoadingRoads, error, setError, toast, notify, regionName, setRegionName,
+    analysisLog, backendOnline, evaluation, setEvaluation, frozenModel, setFrozenModel, analyze, fetchRoads, searchLocations, editor,
+    selectionTool, selectionDraft, selectionActive, startSelection, cancelSelection, selectionClick, finishPolygon, selectView,
+    area, setArea, areaContent, transfer, setTransfer, transferStale, transferArea, transferEditorMap, saveArea,
+    sim, simRoads, simBuildings, batch, floorsBatch, osmBatch, scientificEligible, scientificIssues, startBatch,
+  };
+}

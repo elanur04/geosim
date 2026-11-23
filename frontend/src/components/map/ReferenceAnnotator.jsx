@@ -1,8 +1,12 @@
+// Kör referans çizimi: yalnızca arşivlenmiş ham görüntü gösterilir; OSM ve model çıktıları gizlidir.
 import React, { useEffect, useState } from 'react';
 import { referenceBuildings, referenceCollection } from './referenceCoordinates';
+import { Button, Check, Detail, Field, Note, Panel, Pill, Progress, downloadFile } from '../../app/ui';
 
-const button = { width: '100%', padding: '9px', margin: '5px 0', background: '#102a30', color: '#e2e8f0', border: '1px solid #3b6068', cursor: 'pointer' };
-export default function ReferenceAnnotator({ manifest, backendUrl, onClose }) {
+const TARGET_BUILDINGS = 100;
+const pct = v => `%${(v * 100).toFixed(1)}`;
+
+export default function ReferenceAnnotator({ manifest, backendUrl, onClose, onReport }) {
   const [buildings, setBuildings] = useState([]), [points, setPoints] = useState([]);
   const [history, setHistory] = useState([]), [selected, setSelected] = useState(null);
   const [mode, setMode] = useState('select'), [complete, setComplete] = useState(false);
@@ -11,6 +15,7 @@ export default function ReferenceAnnotator({ manifest, backendUrl, onClose }) {
   const [thresholdReport, setThresholdReport] = useState(null);
   const [review, setReview] = useState({ dataset_role: 'unassigned' });
   const [width, height] = manifest.image_size;
+
   useEffect(() => {
     const controller = new AbortController();
     (async () => {
@@ -27,6 +32,8 @@ export default function ReferenceAnnotator({ manifest, backendUrl, onClose }) {
     })();
     return () => controller.abort();
   }, [manifest, backendUrl]);
+
+  const invalidate = () => { setDirty(true); setReport(null); setThresholdReport(null); };
   const change = next => {
     setHistory(h => [...h, { buildings, complete }]); setBuildings(next);
     setDirty(true); setComplete(false); setReport(null); setThresholdReport(null); setError('');
@@ -34,7 +41,7 @@ export default function ReferenceAnnotator({ manifest, backendUrl, onClose }) {
   };
   const finish = () => {
     if (points.length < 3) { setError('Bir bina sınırı için en az üç köşe seçin.'); return; }
-    if (mode === 'hole') change(buildings.map(b => b.id === selected ? { ...b, rings: [...b.rings, points] } : b));
+    if (mode === 'hole') change(buildings.map(b => (b.id === selected ? { ...b, rings: [...b.rings, points] } : b)));
     else {
       const id = `reference_${crypto.randomUUID()}`;
       change([...buildings, { id, rings: [points] }]); setSelected(id);
@@ -58,8 +65,11 @@ export default function ReferenceAnnotator({ manifest, backendUrl, onClose }) {
       const response = await fetch(`${backendUrl}/api/references/${manifest.id}/${compare ? 'compare-thresholds' : 'evaluate'}`, { method: 'POST' });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Ölçüm tamamlanamadı.');
-      if (compare) { setThresholdReport(data); setReport(data.results[0]); }
-      else { setReport(data); setThresholdReport(null); }
+      // Eşik karşılaştırmasında ana rapor, açık olan kaydın kendi eşiğine ait sonuçtur (ilk sonuç her zaman 0.25'tir)
+      const main = compare ? (data.results.find(r => r.analysis_run_id === manifest.id) ?? data.results[0]) : data;
+      setThresholdReport(compare ? data : null); setReport(main);
+      onReport?.({ runId: manifest.id, provider: manifest.model_provider ?? null, report: main, thresholds: compare ? data : null,
+        at: new Date().toISOString(), review });
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   };
@@ -67,86 +77,92 @@ export default function ReferenceAnnotator({ manifest, backendUrl, onClose }) {
     if (busy) return;
     if (mode === 'select') { setSelected(null); return; }
     const rect = event.currentTarget.getBoundingClientRect();
-    setPoints(p => [...p, [(event.clientX - rect.left) / rect.width * width, (event.clientY - rect.top) / rect.height * height]]);
+    setPoints(p => [...p, [((event.clientX - rect.left) / rect.width) * width, ((event.clientY - rect.top) / rect.height) * height]]);
   };
-  const exportReference = () => {
-    const raw = JSON.stringify(referenceCollection(buildings, manifest, complete, review), null, 2);
-    const url = URL.createObjectURL(new Blob([raw], { type: 'application/geo+json' })), a = document.createElement('a');
-    a.href = url; a.download = `${manifest.id}-reference.geojson`; a.click(); URL.revokeObjectURL(url);
+  const undo = () => {
+    const previous = history.at(-1); setBuildings(previous.buildings); setComplete(previous.complete);
+    setHistory(h => h.slice(0, -1)); setDirty(true); setReport(null); setSelected(null);
   };
-  const exportReport = () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(thresholdReport ?? report, null, 2)], { type: 'application/json' })), a = document.createElement('a');
-    a.href = url; a.download = `${manifest.id}-evaluation.json`; a.click(); URL.revokeObjectURL(url);
-  };
-  return <div role="dialog" aria-label="Bağımsız referans işaretleme" style={{ position: 'absolute', inset: 0, zIndex: 40, display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 320px', background: '#071017', color: '#e2e8f0' }}>
-    <div style={{ overflow: 'auto', padding: '12px' }}>
-      <svg aria-label="Sabit uydu görüntüsü ve elle çizilmiş bina sınırları" viewBox={`0 0 ${width} ${height}`} onClick={clickImage}
-        style={{ width: `${zoom * 100}%`, height: 'auto', aspectRatio: `${width}/${height}`, minWidth: '700px', display: 'block', cursor: mode === 'select' ? 'default' : 'crosshair' }}>
-        <image href={`${backendUrl}/api/analysis-runs/${manifest.id}/image.png`} width={width} height={height} />
-        {buildings.map(b => <path key={b.id} d={b.rings.map(r => `M ${r.map(p => p.join(',')).join(' L ')} Z`).join(' ')} fillRule="evenodd"
-          fill={b.id === selected ? '#ffffff30' : '#00ff9d20'} stroke={b.id === selected ? '#fff' : '#00ff9d'} strokeWidth={3 / zoom}
-          onClick={ev => { if (mode === 'select') { ev.stopPropagation(); setSelected(b.id); } }} />)}
-        {points.length > 0 && <polyline points={points.map(p => p.join(',')).join(' ')} fill="none" stroke="#fbbf24" strokeWidth={4 / zoom} pointerEvents="none" />}
-        {points.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r={5 / zoom} fill="#fbbf24" pointerEvents="none" />)}
-      </svg>
+  const drawing = mode !== 'select';
+  const setReviewField = (key, value) => { setReview(r => ({ ...r, [key]: value })); invalidate(); };
+
+  return (
+    <div className="gs-cols wide gs-reference-host">
+      <div>
+        <div className="gs-mapframe tall" style={{ overflow: 'auto', background: '#0b151b' }}>
+          <svg aria-label="Sabit uydu görüntüsü ve elle çizilmiş bina sınırları" viewBox={`0 0 ${width} ${height}`} onClick={clickImage}
+            style={{ width: `${zoom * 100}%`, height: 'auto', aspectRatio: `${width}/${height}`, minWidth: 600, display: 'block', cursor: drawing ? 'crosshair' : 'default' }}>
+            <image href={`${backendUrl}/api/analysis-runs/${manifest.id}/image.png`} width={width} height={height} />
+            {buildings.map(b => (
+              <path key={b.id} d={b.rings.map(r => `M ${r.map(p => p.join(',')).join(' L ')} Z`).join(' ')} fillRule="evenodd"
+                fill={b.id === selected ? '#f4cd6f40' : '#86e4b726'} stroke={b.id === selected ? '#f3cf7d' : '#a8f7ce'} strokeWidth={3 / zoom}
+                onClick={ev => { if (mode === 'select') { ev.stopPropagation(); setSelected(b.id); } }} />
+            ))}
+            {points.length > 0 && <polyline points={points.map(p => p.join(',')).join(' ')} fill="none" stroke="#f4cd6f" strokeWidth={4 / zoom} pointerEvents="none" />}
+            {points.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r={5 / zoom} fill="#f4cd6f" pointerEvents="none" />)}
+          </svg>
+        </div>
+        <div className="gs-buttonrow">
+          <Button className={mode === 'building' ? 'chosen' : ''} disabled={busy} onClick={() => { setMode('building'); setPoints([]); }}>Poligon çiz</Button>
+          <Button disabled={busy || !selected} onClick={() => { setMode('hole'); setPoints([]); }}>Avlu (boşluk) çiz</Button>
+          {drawing && <>
+            <Button primary={points.length >= 3} onClick={finish}>Sınırı tamamla ({points.length})</Button>
+            <Button onClick={() => setPoints(p => p.slice(0, -1))}>Son noktayı geri al</Button>
+            <Button onClick={() => { setMode('select'); setPoints([]); }}>Çizimi iptal et</Button>
+          </>}
+          <Button disabled={!selected || drawing} danger onClick={() => { change(buildings.filter(b => b.id !== selected)); setSelected(null); }}>Seçiliyi sil</Button>
+          <Button disabled={!history.length} onClick={undo}>Geri al</Button>
+          <Button onClick={() => setZoom(z => Math.min(4, z + 0.5))}>＋</Button>
+          <Button onClick={() => setZoom(z => Math.max(0.5, z - 0.5))}>－</Button>
+        </div>
+        <p className="gs-footnote">Kaynak: arşivlenmiş uydu görüntüsü ({width} × {height} px). Çekim tarihi sağlayıcıdan bilinmiyor; arşivlenme: {new Date(manifest.captured_at).toLocaleString('tr-TR')}.</p>
+      </div>
+      <div>
+        <Panel title="Referans oturumu">
+          <Field label="Veri rolü">
+            <select className="gs-input" value={review.dataset_role || 'unassigned'} onChange={e => setReviewField('dataset_role', e.target.value)}>
+              <option value="unassigned">Henüz atanmadı / ön deneme</option>
+              <option value="train">Eğitim</option><option value="development">D1 geliştirme</option><option value="test">Nihai test (T1–T3)</option>
+            </select>
+          </Field>
+          <Detail label="Tamamlanan bina">{buildings.length} / yaklaşık {TARGET_BUILDINGS}</Detail>
+          <Progress value={buildings.length / TARGET_BUILDINGS} />
+          <Detail label="Kayıt" tone={dirty ? 'amber' : undefined}>{dirty ? 'Kaydedilmedi' : revision ? `Sürüm ${revision}` : 'Yeni oturum'}</Detail>
+          <label className="gs-checkbox"><input type="checkbox" checked={complete} disabled={!buildings.length || drawing}
+            onChange={ev => { setComplete(ev.target.checked); invalidate(); }} />Görüntüdeki tüm binaları işaretledim</label>
+          {error && <Note tone="error">{error}</Note>}
+          <div className="gs-buttonrow">
+            <Button primary disabled={busy || drawing} onClick={save}>{busy ? 'İşleniyor…' : 'Referansı kaydet'}</Button>
+            <Button disabled={drawing} onClick={() => downloadFile(`${manifest.id}-reference.geojson`, JSON.stringify(referenceCollection(buildings, manifest, complete, review), null, 2), 'application/geo+json')}>GeoJSON indir</Button>
+            <Button disabled={busy || dirty || drawing} onClick={onClose}>Oturumu kapat</Button>
+          </div>
+        </Panel>
+        <Panel title="Tekrar çizim denetimi">
+          <Detail label="Örneklem">Rastgele %20</Detail>
+          <Detail label="Bekleme süresi">En az 14 gün</Detail>
+          <Detail label="Önceki çizim">Gizli</Detail>
+          <Detail label="Uyum hedefi">Ort. IoU ≥ 0,85</Detail>
+          <Field label="Kontrol eden"><input className="gs-input" value={review.second_reviewer ?? ''} onChange={e => setReviewField('second_reviewer', e.target.value)} /></Field>
+          <div className="gs-inline">
+            <Field label="Kontrol tarihi"><input className="gs-input" type="date" value={review.reviewed_at ?? ''} onChange={e => setReviewField('reviewed_at', e.target.value)} /></Field>
+            <Field label="Bina oranı (0–1)"><input className="gs-input" type="number" min="0" max="1" step="0.01" value={review.second_reviewer_fraction ?? ''} onChange={e => setReviewField('second_reviewer_fraction', e.target.value)} /></Field>
+          </div>
+        </Panel>
+        <Panel title="Ölçüm">
+          <Check state={complete && !dirty && revision ? 'ok' : 'wait'} title="Referans tamam ve kayıtlı">Ölçüm ancak tüm görüntü işaretlendikten sonra yapılır</Check>
+          <div className="gs-buttonrow">
+            <Button disabled={busy || dirty || !complete || !revision} onClick={() => evaluate()}>OSM / YZ / hibrit F1 ölç</Button>
+            <Button disabled={busy || dirty || !complete || !revision || review.dataset_role !== 'development'} onClick={() => evaluate(true)}>D1 eşiklerini karşılaştır</Button>
+          </div>
+          {report && <>
+            {Object.entries(report.methods).map(([m, r]) => <Detail key={m} label={`${m.toUpperCase()} F1`}>{pct(r.f1)} · TP {r.tp} / FP {r.fp} / FN {r.fn}</Detail>)}
+            <Detail label="Hibrit − OSM">{report.hybrid_minus_osm_f1_pp.toFixed(1)} puan</Detail>
+            {thresholdReport && thresholdReport.results.map(r => <Detail key={r.analysis_run_id} label={`Eşik ${r.inference_confidence}`}>YZ F1 {pct(r.methods.ai.f1)}</Detail>)}
+            {!report.advisor_review_requirement_met && <Note tone="warning">Formdaki %20 tekrar çizim kontrolü henüz kaydedilmedi.</Note>}
+            <Pill>Sonuçlar Doğruluk analizi ekranına aktarıldı</Pill>
+          </>}
+        </Panel>
+      </div>
     </div>
-    <aside style={{ overflowY: 'auto', padding: '18px', borderLeft: '1px solid #365058' }}>
-      <h2 style={{ fontSize: '17px', color: '#00ff9d' }}>BAĞIMSIZ BİNA REFERANSI</h2>
-      <p style={{ fontSize: '13px', lineHeight: 1.5 }}>Yalnızca arşivlenmiş görüntü gösteriliyor. OSM ve model önerileri gizli. Görüntünün tamamındaki her binayı tek tek çizin; avluları boşluk olarak işaretleyin.</p>
-      <p>{buildings.length} bina · {dirty ? 'Kaydedilmedi' : `Kayıtlı sürüm ${revision}`}</p>
-      {error && <p role="alert" style={{ color: '#fb7185', overflowWrap: 'anywhere' }}>{error}</p>}
-      <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0 }}>
-        <button style={button} onClick={() => setZoom(z => Math.min(4, z + .5))}>YAKINLAŞTIR</button>
-        <button style={button} onClick={() => setZoom(z => Math.max(.5, z - .5))}>UZAKLAŞTIR</button>
-        <button style={button} onClick={() => { setMode('building'); setPoints([]); }}>YENİ BİNA ÇİZ</button>
-        <button style={button} disabled={!selected} onClick={() => { setMode('hole'); setPoints([]); }}>SEÇİLİ BİNAYA AVLU ÇİZ</button>
-        {mode !== 'select' && <>
-          <p>{points.length} köşe seçildi. Sınırı sırayla tıklayın.</p>
-          <button style={button} onClick={finish}>SINIRI TAMAMLA</button>
-          <button style={button} onClick={() => setPoints(p => p.slice(0, -1))}>SON KÖŞEYİ GERİ AL</button>
-          <button style={button} onClick={() => { setMode('select'); setPoints([]); }}>ÇİZİMİ İPTAL ET</button>
-        </>}
-        <button style={button} disabled={!selected || mode !== 'select'} onClick={() => { change(buildings.filter(b => b.id !== selected)); setSelected(null); }}>SEÇİLİ REFERANSI SİL</button>
-        <button style={button} disabled={!history.length} onClick={() => {
-          const previous = history.at(-1); setBuildings(previous.buildings); setComplete(previous.complete);
-          setHistory(h => h.slice(0, -1)); setDirty(true); setReport(null); setSelected(null);
-        }}>GERİ AL</button>
-        <label style={{ display: 'block', margin: '12px 0' }}>Veri rolü
-          <select aria-label="Referans veri rolü" value={review.dataset_role || 'unassigned'} onChange={e => { setReview(r => ({ ...r, dataset_role: e.target.value })); setDirty(true); setReport(null); setThresholdReport(null); }}>
-            <option value="unassigned">Henüz atanmadı / ön deneme</option>
-            <option value="train">Eğitim</option><option value="development">D1 geliştirme</option><option value="test">Nihai test</option>
-          </select>
-        </label>
-        <p>Gerçekleşen ikinci kontrolü kaydedin. Çizimler değişirse kontrol oranları sıfırlanır.</p>
-        {[['second_reviewer', 'Kontrol eden'], ['reviewed_at', 'Kontrol tarihi'], ['second_reviewer_fraction', 'Kontrol edilen bina oranı (0–1)'], ['second_reviewer_area_fraction', 'Kontrol edilen alan oranı (0–1)']].map(([key, title]) =>
-          <label key={key} style={{ display: 'block', margin: '8px 0' }}>{title}
-            <input aria-label={title} type={key.includes('fraction') ? 'number' : key === 'reviewed_at' ? 'date' : 'text'}
-              min={key.includes('fraction') ? 0 : undefined} max={key.includes('fraction') ? 1 : undefined} step="0.01"
-              value={review[key] ?? ''} onChange={e => { setReview(r => ({ ...r, [key]: e.target.value })); setDirty(true); setReport(null); setThresholdReport(null); }} />
-          </label>)}
-        <label style={{ display: 'block', margin: '15px 0', lineHeight: 1.5 }}><input type="checkbox" checked={complete} disabled={!buildings.length || mode !== 'select'}
-          onChange={ev => { setComplete(ev.target.checked); setDirty(true); setReport(null); setThresholdReport(null); }} /> Görüntünün tamamındaki tüm binaları işaretledim.</label>
-        <button style={button} disabled={mode !== 'select'} onClick={save}>REFERANSI KAYDET</button>
-        <button style={button} disabled={dirty || !complete || !revision} onClick={() => evaluate()}>OSM / AI / HİBRİT F1 ÖLÇ</button>
-        <button style={button} disabled={dirty || !complete || !revision || review.dataset_role !== 'development'} onClick={() => evaluate(true)}>D1 AI F1 İLE EŞİKLERİ KARŞILAŞTIR</button>
-        <button style={button} disabled={mode !== 'select'} onClick={exportReference}>REFERANS GEOJSON İNDİR</button>
-      </fieldset>
-      {report && <div style={{ borderTop: '1px solid #365058', marginTop: '12px', paddingTop: '12px' }}>
-        {thresholdReport && <div>{thresholdReport.results.map(r => <p key={r.analysis_run_id}>Eşik {r.inference_confidence}: AI F1 %{(r.methods.ai.f1 * 100).toFixed(1)}</p>)}<p>{thresholdReport.note}</p></div>}
-        {Object.entries(report.methods).map(([method, r]) => <div key={method}>
-          <p>{method.toUpperCase()} F1: %{(r.f1 * 100).toFixed(1)} · TP {r.tp}, FP {r.fp}, FN {r.fn}</p>
-          <p style={{ color: '#8ba4b8', fontSize: '12px' }}>Hassasiyet: %{(r.precision * 100).toFixed(1)} · Duyarlılık: %{(r.recall * 100).toFixed(1)} · Eşleşen IoU: {r.mean_matched_iou?.toFixed(3) ?? 'Yok'}</p>
-        </div>)}
-        <p>Hibrit − OSM: {report.hybrid_minus_osm_f1_pp.toFixed(1)} puan</p>
-        <p>%95 güven aralığı: {report.paired_ci95_pp?.map(v => v.toFixed(1)).join(' / ') ?? 'Hesaplanamadı'}</p>
-        <p>Hibrit − AI: {report.hybrid_minus_ai_f1_pp?.toFixed(1)} puan</p>
-        <p>%95 güven aralığı: {report.paired_ci95_hybrid_minus_ai_pp?.map(v => v.toFixed(1)).join(' / ') ?? 'Hesaplanamadı'}</p>
-        {!report.advisor_review_requirement_met && <p style={{ color: '#fbbf24' }}>Formdaki %20 danışman kontrolü henüz kaydedilmedi.</p>}
-        <button style={button} onClick={exportReport}>ÖLÇÜM RAPORUNU İNDİR</button>
-      </div>}
-      <p style={{ color: '#8ba4b8', fontSize: '12px' }}>Kaynak: Mapbox uydu görüntüsü. Çekim tarihi sağlayıcıdan bilinmiyor; arşivlenme tarihi: {new Date(manifest.captured_at).toLocaleString('tr-TR')}.</p>
-      <button style={button} disabled={dirty || busy || mode !== 'select'} onClick={onClose}>HARİTAYA DÖN</button>
-      {(dirty || mode !== 'select') && <button style={{ ...button, color: '#fb7185' }} disabled={busy} onClick={onClose}>KAYDEDİLMEMİŞ ÇİZİMDEN VAZGEÇ VE KAPAT</button>}
-    </aside>
-  </div>;
+  );
 }

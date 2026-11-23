@@ -36,9 +36,9 @@ class AnalysisSourceTests(unittest.TestCase):
 
     def test_original_bartin_snapshot_does_not_require_network(self):
         bounds = {'south': 41.635, 'west': 32.335, 'north': 41.638, 'east': 32.339}
-        with patch.object(osm_source, '_CACHE', {}), patch.object(osm_source.requests, 'get') as get:
+        with patch.object(osm_source, '_CACHE', {}), patch.object(osm_source.requests, 'post') as post:
             result = osm_source.fetch_osm_source(bounds)
-        get.assert_not_called()
+        post.assert_not_called()
         self.assertTrue(result['from_snapshot'])
         self.assertIsNone(result['error'])
         self.assertGreater(len(result['buildings']), 0)

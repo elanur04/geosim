@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import re
+import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -104,14 +105,28 @@ def load_manifest(run_id, verify=True):
 
 @router.get("")
 def list_runs():
-    runs = []
+    runs, parents = [], {}
     if ROOT.exists():
         for path in sorted(ROOT.glob("*/manifest.json"), reverse=True)[:100]:
             try:
                 m = json.loads(path.read_text(encoding="utf-8"))
                 runs.append({k: m[k] for k in ("id", "captured_at", "request", "status", "reference_status")})
+                parents[m["id"]] = m.get("locked_inputs_from_run_id")
             except (ValueError, KeyError):
                 continue
+    # Manifestteki alan arşivleme anında "missing" yazılır; referans ayrı veritabanında tutulduğu için
+    # güncel durum oradan okunur. Eşik koşuları, kilitli girdi aldıkları temel analizin referansını paylaşır.
+    from references import reference_statuses  # döngüsel içe aktarmayı önlemek için burada
+    try:
+        statuses = reference_statuses()
+    except (OSError, sqlite3.Error):  # referans veritabanı okunamazsa liste yine döner
+        statuses = {}
+    for run in runs:
+        key, seen = run["id"], set()
+        while parents.get(key) and key not in seen:
+            seen.add(key)
+            key = parents[key]
+        run["reference_status"] = statuses.get(key, run.get("reference_status") or "missing")
     return {"runs": runs}
 
 

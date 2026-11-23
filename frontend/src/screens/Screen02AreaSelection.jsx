@@ -1,0 +1,172 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { useWorkspace } from '../app/WorkspaceContext';
+import GeoMap from '../app/GeoMap';
+import { Button, Detail, Field, Legend, Note, Pill, Segment } from '../app/ui';
+import { SOURCE_STYLES, fmt } from '../app/constants';
+import { ringAreaKm2 } from '../app/geometry';
+
+const css = rgb => `rgb(${rgb.join(',')})`;
+
+function LocationPanel() {
+  const ws = useWorkspace();
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [coords, setCoords] = useState('');
+  const [zoom, setZoom] = useState(17);
+  const boxRef = useRef(null);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 2) { setResults([]); return undefined; }
+    let alive = true;
+    const t = setTimeout(async () => { const r = await ws.searchLocations(q); if (alive) { setResults(r); setOpen(true); } }, 250);
+    return () => { alive = false; clearTimeout(t); };
+  }, [query, ws.searchLocations]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const close = e => { if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false); };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, []);
+
+  const center = `${ws.viewState.latitude.toFixed(6)}, ${ws.viewState.longitude.toFixed(6)}`;
+  const pick = item => {
+    setQuery(item.name); setOpen(false);
+    ws.analyze({ lat: item.lat, lon: item.lon, zoom: item.zoom || zoom, name: item.name });
+  };
+  const analyzeHere = () => {
+    const raw = coords.trim();
+    if (raw) {
+      const parts = raw.replace(';', ',').split(',').map(s => s.trim()).filter(Boolean);
+      const [lat, lon] = parts.map(Number);
+      if (parts.length !== 2 || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85 || Math.abs(lon) > 180) {
+        ws.notify('Geçerli bir koordinat girin: enlem −85..85, boylam −180..180 (ör. "41.0317, 28.9476").', 'error'); return;
+      }
+      ws.analyze({ lat, lon, zoom, name: `${lat.toFixed(4)}, ${lon.toFixed(4)}` });
+      setCoords('');
+    } else ws.analyze({ zoom });
+  };
+
+  return (
+    <section className="gs-panel">
+      <div className="gs-panelhead"><h3>Bölge & konum</h3></div>
+      <div ref={boxRef} style={{ position: 'relative' }}>
+        <Field label="Konum ara">
+          <input className="gs-input" value={query} placeholder="Fatih, Balat, İstanbul" onChange={e => setQuery(e.target.value)}
+            onFocus={() => results.length && setOpen(true)}
+            onKeyDown={e => { if (e.key === 'Enter' && results[0]) pick(results[0]); }} />
+        </Field>
+        {open && results.length > 0 && (
+          <div className="gs-searchresults">
+            {results.map(r => <button key={r.id} type="button" onClick={() => pick(r)}>{r.name}<small>{r.full_name}</small></button>)}
+          </div>
+        )}
+      </div>
+      <Field label="Merkez koordinatı">
+        <input className="gs-input" value={coords} placeholder={center} onChange={e => setCoords(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') analyzeHere(); }} />
+      </Field>
+      <Field label="Yakınlaştırma">
+        <select className="gs-input" value={zoom} onChange={e => setZoom(Number(e.target.value))}>
+          <option value={16}>Uzak · geniş alan (~1,2 km)</option>
+          <option value={17}>Orta · mahalle (~600 m)</option>
+          <option value={18}>Yakın · sokak (~300 m)</option>
+        </select>
+      </Field>
+      <Button primary block disabled={ws.isAnalyzing} onClick={analyzeHere}>{ws.isAnalyzing ? 'Taranıyor…' : 'Bölgeyi analiz et'}</Button>
+      {ws.isAiEnriching && <p className="gs-footnote gs-amber">Uydu görüntüsü yapay zekâ ile taranıyor…</p>}
+      <hr />
+      <h3 style={{ fontSize: 12, marginBottom: 8 }}>Seçim aracı</h3>
+      <Segment value={ws.selectionActive ? ws.selectionTool : ''} onChange={tool => ws.startSelection(tool)}
+        options={[{ value: 'rectangle', label: '▧ Dikdörtgen' }, { value: 'polygon', label: '◇ Poligon' }]} />
+      <p style={{ fontSize: 11, marginTop: 12 }} className="gs-muted">Simülasyona taşımak istediğin alanı sınırlandır.</p>
+      <Button small onClick={ws.selectView} disabled={!ws.geoJson}>Görünen alanı seç</Button>
+      <Legend items={[[SOURCE_STYLES.osm.label, css(SOURCE_STYLES.osm.rgb)], [SOURCE_STYLES.ai.label, css(SOURCE_STYLES.ai.rgb)], ['Yol ağı', '#ffb35c']]} />
+    </section>
+  );
+}
+
+function SelectedAreaPanel() {
+  const ws = useWorkspace();
+  const c = ws.areaContent;
+  const [saveName, setSaveName] = useState('');
+  const regionShort = ws.regionName.split('/').pop().trim();
+  // Kayıtlı alan zaten bu sınırla açıksa yeniden kaydetmek yerine sürüm düzenleyiciden kaydedilir
+  const savedHere = !!ws.editor.region?.collection?.meta?.area_ring && JSON.stringify(ws.editor.region.collection.meta.area_ring) === JSON.stringify(ws.area?.ring);
+  const busyAnalysis = ws.isAnalyzing || ws.isAiEnriching;
+  if (!ws.area) {
+    return (
+      <section className="gs-panel">
+        <div className="gs-panelhead"><h3>Seçili alan</h3></div>
+        <Pill tone="muted">Seçim bekleniyor</Pill>
+        <p className="gs-muted" style={{ fontSize: 11, marginTop: 14 }}>Sol paneldeki seçim aracıyla haritada bir alan çizin. Alan, sınırı ve harita sürümüyle simülasyon bölümüne taşınır.</p>
+      </section>
+    );
+  }
+  const go = () => { if (ws.transferArea()) ws.setScreen(5); };
+  return (
+    <section className="gs-panel">
+      <div className="gs-panelhead"><h3>Seçili alan</h3></div>
+      <Pill>Seçim hazır</Pill>
+      <div className="gs-region-id" style={{ marginTop: 18 }}><strong style={{ fontSize: 26 }}>{ws.regionName.split('/').pop().trim()} / {ws.area.id}</strong></div>
+      <Detail label="Seçim biçimi">{ws.area.kind}</Detail>
+      <Detail label="Alan">{fmt.dec(ringAreaKm2(ws.area.ring), 3)} km²</Detail>
+      <Detail label="Binalar">{fmt.int(c?.buildings.length)}</Detail>
+      <Detail label="Yol parçaları">{fmt.int(c?.roads.length)}</Detail>
+      <Detail label="Harita sürümü">{ws.editor.region ? fmt.version(ws.editor.region.revision) : 'kaydedilmedi'}</Detail>
+      <Note>Alan sınırında kesilen {fmt.int(c?.clippedRoads)} yol, aktarım öncesinde giriş/çıkış düğümü olarak kontrol edilecek.</Note>
+      <hr />
+      <h3 style={{ fontSize: 12, marginBottom: 8 }}>Çalışma alanını kaydet</h3>
+      {savedHere ? <Note>Bu alan "{ws.editor.region.name}" adıyla kayıtlı · sürüm {fmt.version(ws.editor.region.revision)}. Değişiklikleri düzenleyicide yeni sürüm olarak kaydedebilirsiniz.</Note> : (
+        <>
+          <Field label="Çalışma alanı adı">
+            <input className="gs-input" value={saveName} placeholder={`${regionShort} çalışma alanı`} maxLength={160}
+              onChange={ev => setSaveName(ev.target.value)} />
+          </Field>
+          <Button block disabled={ws.editor.busy || busyAnalysis || ws.editor.dirty}
+            onClick={async () => { if (await ws.saveArea(saveName.trim() || `${regionShort} çalışma alanı`)) setSaveName(''); }}>
+            {ws.editor.busy ? 'Kaydediliyor…' : busyAnalysis ? 'Analiz bitince kaydedilebilir' : 'Çalışma alanını kaydet'}
+          </Button>
+          {ws.editor.dirty && <p className="gs-footnote gs-amber">Düzenleyicide kaydedilmemiş değişiklik var; önce onları kaydedin.</p>}
+          <p className="gs-footnote">Kayıtlı alanlar Çalışma alanları ekranında listelenir ve aynı sınırla yeniden açılır.</p>
+        </>
+      )}
+      <div className="gs-buttonrow">
+        <Button primary block onClick={go}>Seçimi simülasyonda aç →</Button>
+        <Button block onClick={() => ws.setScreen(4)}>Haritayı düzenle</Button>
+        <Button block small onClick={() => ws.setArea(null)}>Seçimi kaldır</Button>
+      </div>
+    </section>
+  );
+}
+
+export default function Screen02AreaSelection() {
+  const ws = useWorkspace();
+  const drawing = ws.selectionActive;
+  return (
+    <div className="gs-mapwork">
+      <GeoMap variant="satellite" area={ws.area?.ring} draft={ws.selectionDraft}
+        cursor={drawing ? 'crosshair' : undefined} pickable={!drawing}
+        onClick={info => { ws.selectionClick(info.coordinate); }} compass={false}>
+        {drawing && (
+          <div className="gs-maphint">
+            {ws.selectionTool === 'rectangle'
+              ? (ws.selectionDraft.length ? 'Karşı köşeye tıklayın' : 'Dikdörtgenin ilk köşesine tıklayın')
+              : `Poligon köşelerine sırayla tıklayın · ${ws.selectionDraft.length} köşe`}
+            {ws.selectionTool === 'polygon' && ws.selectionDraft.length >= 3 && <> · <button type="button" className="gs-linkbtn" style={{ color: '#fff', textDecoration: 'underline' }} onClick={ws.finishPolygon}>Tamamla</button></>}
+            {' · '}<button type="button" className="gs-linkbtn" style={{ color: '#fff', textDecoration: 'underline' }} onClick={ws.cancelSelection}>İptal</button>
+          </div>
+        )}
+        {!ws.geoJson && !ws.isAnalyzing && ws.error && <div className="gs-mapempty"><div className="gs-note error">{ws.error}</div></div>}
+        {ws.isAnalyzing && <div className="gs-maphint" style={{ top: 'auto', bottom: 90 }}>Bina ve yol katmanları yükleniyor…</div>}
+      </GeoMap>
+      <div className="gs-floating left"><LocationPanel /></div>
+      <div className="gs-floating right"><SelectedAreaPanel /></div>
+      <div className="gs-mapbottom">
+        {ws.area ? <Pill>{ws.area.id} aynı sınırla aktarılır</Pill> : <Pill tone="muted">Alan seçilmedi</Pill>}
+        {ws.error && ws.geoJson ? <span className="gs-amber">{ws.error}</span> : <span>Harita → Hazırlık → Ayrı simülasyon çalışma alanı</span>}
+      </div>
+    </div>
+  );
+}

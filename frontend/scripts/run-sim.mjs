@@ -3,6 +3,7 @@
 //        --buildings ../backend/data/analysis_runs/<id>/hybrid.geojson --out sonuc.json [--seeds 10] [--floors median|one]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { buildRoadGraph } from '../src/simulation/roadGraph.js';
+import { graphOptions } from '../src/simulation/simController.js';
 import { nodeWeights } from '../src/simulation/demand.js';
 import { buildScenarios, runBatch } from '../src/simulation/scenarios.js';
 import { SEEDS } from '../src/simulation/rng.js';
@@ -13,7 +14,7 @@ if (!args.osm) { console.error('Kullanım: --osm osm.geojson [--buildings katman
 const read = (p) => JSON.parse(readFileSync(p, 'utf8')).features;
 const roads = read(args.osm).filter((f) => f.properties?.type === 'road');
 const buildings = read(args.buildings ?? args.osm).filter((f) => f.properties?.type === 'building');
-const graph = buildRoadGraph(roads);
+const graph = buildRoadGraph(roads, graphOptions({ laneMode: args.lanes ?? 'osm' }));
 const main = new Set(graph.nodes.map((n) => n.index));
 const demand = nodeWeights(graph, buildings, { floorsMode: args.floors ?? 'median', onlyNodes: main });
 const scenarios = buildScenarios(graph, demand.weights);

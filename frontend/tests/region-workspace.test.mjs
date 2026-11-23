@@ -39,22 +39,52 @@ afterEach(async () => {
   dom?.window.close(); root = null; dom = null; globalThis.fetch = originalFetch;
 });
 
-test('draw building and road, synchronize layers and undo', async () => {
+test('draw building and road by dragging, synchronize layers and undo', async () => {
   await mount();
   await act(() => state.beginDrawing('building'));
-  for (const coordinate of [[32.3, 41.3], [32.4, 41.3], [32.4, 41.4]]) await act(() => state.onMapClick({ coordinate }));
-  await act(() => state.finishDrawing());
+  // Tıklama artık köşe eklemez; bina basılı tutup sürüklenen dikdörtgendir
+  await act(() => state.onMapClick({ coordinate: [32.3, 41.3] }));
+  assert.equal(state.points.length, 0);
+  await act(() => state.onDragStart({ coordinate: [32.3, 41.3], x: 0, y: 0 }));
+  await act(() => state.onDrag({ coordinate: [32.35, 41.35], x: 50, y: 50 }));
+  await act(() => state.onDragEnd({ coordinate: [32.4, 41.4], x: 100, y: 100 }));
   const added = state.collection.features.at(-1);
   assert.equal(added.properties.type, 'building');
+  assert.equal(added.geometry.coordinates[0].length, 5);
   assert.deepEqual(added.geometry.coordinates[0][0], added.geometry.coordinates[0].at(-1));
+  assert.equal(state.mode, 'select');
   assert.equal(state.dirty, true);
   await act(() => state.undo());
   assert.equal(state.collection.features.length, 2);
   assert.equal(state.dirty, false);
   await act(() => state.beginDrawing('road'));
-  for (const coordinate of [[32.3, 41.3], [32.4, 41.4]]) await act(() => state.onMapClick({ coordinate }));
-  await act(() => state.finishDrawing());
+  await act(() => state.onDragStart({ coordinate: [32.3, 41.3], x: 0, y: 0 }));
+  for (let k = 1; k <= 10; k++) await act(() => state.onDrag({ coordinate: [32.3 + k * 0.01, 41.3 + k * 0.01], x: k * 10, y: k * 10 }));
+  await act(() => state.onDragEnd({ coordinate: [32.4, 41.4], x: 100, y: 100 }));
   assert.equal(state.roads.features.length, 2);
+  // Düz sürüklenen çizgi iki uca sadeleşir
+  assert.equal(state.roads.features.at(-1).geometry.coordinates.length, 2);
+});
+
+test('too small drag does not add a building', async () => {
+  await mount();
+  await act(() => state.beginDrawing('building'));
+  await act(() => state.onDragStart({ coordinate: [32.3, 41.3], x: 0, y: 0 }));
+  await act(() => state.onDragEnd({ coordinate: [32.300001, 41.300001], x: 1, y: 1 }));
+  assert.equal(state.collection.features.length, 2);
+});
+
+test('dragging a vertex moves it and keeps the ring closed', async () => {
+  await mount();
+  await act(() => state.onMapClick({ object: { id: 'building' } }));
+  await act(() => state.onDragStart({ object: { vertexPath: [0, 0] }, coordinate: [32.1, 41.1], x: 0, y: 0 }));
+  await act(() => state.onDrag({ coordinate: [32.105, 41.105], x: 5, y: 5 }));
+  assert.ok(state.dragPreview);
+  await act(() => state.onDragEnd({ coordinate: [32.11, 41.11], x: 10, y: 10 }));
+  const ring = state.selected.geometry.coordinates[0];
+  assert.deepEqual(ring[0], [32.11, 41.11]);
+  assert.deepEqual(ring.at(-1), ring[0]);
+  assert.equal(state.dragPreview, null);
 });
 
 test('moving a polygon vertex preserves ring closure and resets review', async () => {
@@ -114,4 +144,38 @@ test('saved region opens without analyze request and mutations clear coverage ap
   assert.equal(state.coverageReviewed, false);
   await act(() => state.openRegion('bartin'));
   assert.equal(calls.length, 1, 'dirty work must not be replaced');
+});
+
+test('saveNew stores a selected area as a new named region and makes it active', async () => {
+  await mount();
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    sent.push({ url, method: init.method, body });
+    return { ok: true, json: async () => ({ id: url.split('/').pop(), name: body.name, revision: 1, updated_at: '2026-11-19T00:00:00Z',
+      collection: body.collection, quality: { coverage_reviewed: false } }) };
+  };
+  const collection = { ...initial(), meta: { bounds: { west: 32, south: 41, east: 33, north: 42 }, area_ring: [[32, 42], [33, 42], [33, 41], [32, 41], [32, 42]] } };
+  let saved;
+  await act(async () => { saved = await state.saveNew('  Yeni mahalle  ', collection); });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].method, 'PUT');
+  assert.match(sent[0].url, /\/api\/regions\/study_/);
+  assert.equal(sent[0].body.revision, 0);
+  assert.equal(sent[0].body.name, 'Yeni mahalle');
+  assert.equal(saved.name, 'Yeni mahalle');
+  assert.equal(state.region.name, 'Yeni mahalle');
+  assert.deepEqual(state.region.collection.meta.area_ring, collection.meta.area_ring);
+  assert.equal(state.dirty, false);
+});
+
+test('saveNew refuses an empty name without calling the backend', async () => {
+  await mount();
+  let called = false;
+  globalThis.fetch = async () => { called = true; return { ok: true, json: async () => ({}) }; };
+  let saved;
+  await act(async () => { saved = await state.saveNew('   ', initial()); });
+  assert.equal(saved, null);
+  assert.equal(called, false);
+  assert.match(state.error, /ad/);
 });

@@ -37,8 +37,10 @@ class MinHeap {
   }
 }
 
-// Kaynaktan hedefe kenar indeks listesi ve serbest akış süresi; ulaşılamıyorsa null.
-export function shortestRoute(graph, source, target) {
+// Kaynaktan hedefe kenar indeks listesi ve toplam maliyet; ulaşılamıyorsa null.
+// cost(ei) verilmezse maliyet serbest akış süresidir. Dinamik rotalamada güncel tahmini kenar süresi
+// (× sürücüye özgü algı katsayısı) verilir.
+export function shortestRoute(graph, source, target, cost = null) {
   if (source === target) return { edges: [], time: 0 };
   const n = graph.nodes.length;
   const dist = new Float64Array(n).fill(Infinity), prevEdge = new Int32Array(n).fill(-1);
@@ -49,7 +51,7 @@ export function shortestRoute(graph, source, target) {
     if (d > dist[u]) continue;
     if (u === target) break;
     for (const ei of graph.out[u]) {
-      const e = graph.edges[ei], nd = d + e.freeFlowTime;
+      const e = graph.edges[ei], nd = d + (cost ? cost(ei) : e.freeFlowTime);
       if (nd < dist[e.to]) { dist[e.to] = nd; prevEdge[e.to] = ei; heap.push(nd, e.to); }
     }
   }

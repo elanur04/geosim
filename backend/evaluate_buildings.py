@@ -149,10 +149,18 @@ def original_osm_methods(methods, manifest):
                  and f["properties"].get("geometry_source") == "overpass"]
     roads = [f for f in features if f.get("properties", {}).get("type") == "road"]
     ai = [f for f in methods["ai"]["features"] if f.get("properties", {}).get("type") == "building"]
+    # Canlı analizdeki bitki örtüsü süzgeci için aynı (arşivlenmiş, özeti doğrulanmış) görüntü kullanılır.
+    image = None
+    image_path = analysis_archive.ROOT / manifest["id"] / "image.png" if manifest.get("id") else None
+    if image_path is not None and image_path.is_file():
+        from PIL import Image
+        with Image.open(image_path) as raw_image:
+            image = raw_image.convert("RGB")
     merged = merge_hybrid_buildings(copy.deepcopy(buildings), copy.deepcopy(ai),
                                     min_gapfill_conf=manifest["request"]["confidence"],
                                     osm_roads=copy.deepcopy(roads), bounds=manifest["bounds"],
-                                    processing_profile=manifest.get("processing_profile") or "conservative")
+                                    processing_profile=manifest.get("processing_profile") or "conservative",
+                                    image=image)
     return {**methods, "osm": {**methods["osm"], "features": buildings + roads},
             "hybrid": {**methods["hybrid"], "features": merged + roads}}, "original_osm_only"
 
