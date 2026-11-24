@@ -131,6 +131,12 @@ def evaluate_saved_reference(run_id: str):
     except ValueError as error:
         raise HTTPException(422, str(error))
     report['reference_revision'] = saved['revision']
+    meta = saved['collection'].get('meta', {})
+    redraw_iou = meta.get('redraw_mean_iou')
+    report['redraw_mean_iou'] = float(redraw_iou) if isinstance(redraw_iou, (int, float)) else None
+    report['redraw_iou_target_met'] = report['redraw_mean_iou'] is not None and report['redraw_mean_iou'] >= 0.85
+    report['first_pass_locked_at'] = meta.get('first_pass_locked_at')
+    report['redraw_elapsed_days'] = meta.get('redraw_elapsed_days')
     report['advisor_review_requirement_met'] = (report['second_reviewer_fraction'] >= .2
         and report['second_reviewer_area_fraction'] >= .2
         and bool(report['second_reviewer']) and bool(report['reviewed_at']))

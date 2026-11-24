@@ -165,6 +165,60 @@ def original_osm_methods(methods, manifest):
             "hybrid": {**methods["hybrid"], "features": merged + roads}}, "original_osm_only"
 
 
+def _shift_coords(coords, dlon, dlat):
+    if isinstance(coords[0], (int, float)):
+        return [coords[0] + dlon, coords[1] + dlat]
+    return [_shift_coords(c, dlon, dlat) for c in coords]
+
+
+def shift_building_collection(collection, dlon, dlat):
+    shifted = copy.deepcopy(collection)
+    for feature in shifted.get("features", []):
+        if feature.get("properties", {}).get("type") == "building" and feature.get("geometry"):
+            feature["geometry"]["coordinates"] = _shift_coords(feature["geometry"]["coordinates"], dlon, dlat)
+    return shifted
+
+
+def evaluate_shift_corrected(methods, reference, manifest, repetitions=2000):
+    """FFT kayma vektörünü OSM binalarına uygulayıp OSM/hibrit duyarlılık kolunu (IoU 0.50 & 0.30) hesaplar."""
+    from vectorize import estimate_osm_offset, merge_hybrid_buildings
+    bounds = manifest["bounds"]
+    osm_buildings = [f for f in methods["osm"]["features"] if f.get("properties", {}).get("type") == "building"]
+    osm_roads = [f for f in methods["osm"]["features"] if f.get("properties", {}).get("type") == "road"]
+    ai_buildings = [f for f in methods["ai"]["features"] if f.get("properties", {}).get("type") == "building"]
+    offset = estimate_osm_offset(osm_buildings, ai_buildings, bounds)
+    if not offset:
+        return {"available": False, "reason": "Güvenilir FFT kayma vektörü bulunamadı."}
+    dlon, dlat, east_m, north_m = offset
+    shifted_osm = shift_building_collection(methods["osm"], dlon, dlat)
+    shifted_osm_buildings = [f for f in shifted_osm["features"] if f.get("properties", {}).get("type") == "building"]
+    image = None
+    image_path = analysis_archive.ROOT / manifest["id"] / "image.png" if manifest.get("id") else None
+    if image_path is not None and image_path.is_file():
+        from PIL import Image
+        with Image.open(image_path) as raw_image:
+            image = raw_image.convert("RGB")
+    merged = merge_hybrid_buildings(
+        copy.deepcopy(shifted_osm_buildings), copy.deepcopy(ai_buildings),
+        min_gapfill_conf=manifest["request"]["confidence"],
+        osm_roads=copy.deepcopy(osm_roads), bounds=bounds,
+        processing_profile=manifest.get("processing_profile") or "conservative",
+        image=image,
+    )
+    shifted_hybrid = {**methods["hybrid"], "features": merged + osm_roads}
+    shifted_methods = {"osm": shifted_osm, "ai": methods["ai"], "hybrid": shifted_hybrid}
+    osm_hash = hashlib.sha256(json.dumps(shifted_osm, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    hybrid_hash = hashlib.sha256(json.dumps(shifted_hybrid, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    return {
+        "available": True,
+        "shift_m": {"east": float(east_m), "north": float(north_m), "norm": float(math.hypot(east_m, north_m))},
+        "shifted_osm_sha256": osm_hash,
+        "shifted_hybrid_sha256": hybrid_hash,
+        "iou_050": compare_methods(shifted_methods, reference, bounds, repetitions, iou_threshold=0.5),
+        "iou_030": compare_methods(shifted_methods, reference, bounds, repetitions, iou_threshold=0.3),
+    }
+
+
 def _evaluate_bytes(run_id, raw_reference, repetitions=2000):
     manifest = load_manifest(run_id)
     if manifest["status"] != "complete":
@@ -183,6 +237,7 @@ def _evaluate_bytes(run_id, raw_reference, repetitions=2000):
     methods, osm_arm = original_osm_methods(methods, manifest)
     report = compare_methods(methods, reference, manifest["bounds"], repetitions)
     report['sensitivity_iou_030'] = compare_methods(methods, reference, manifest['bounds'], repetitions, iou_threshold=.3)
+    report['sensitivity_shift_corrected'] = evaluate_shift_corrected(methods, reference, manifest, repetitions)
     return {"analysis_run_id": run_id, "image_sha256": image_hash, "osm_arm": osm_arm,
             "reference_sha256": hashlib.sha256(raw_reference).hexdigest(),
             "second_reviewer_fraction": meta.get("second_reviewer_fraction", 0),

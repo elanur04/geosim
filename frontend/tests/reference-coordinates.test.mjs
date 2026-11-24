@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { geoToPixel, pixelToGeo, referenceBuildings, referenceCollection } from '../src/components/map/referenceCoordinates.js';
+import { computeRedrawAudit, geoToPixel, pixelToGeo, referenceBuildings, referenceCollection, selectRedrawSample } from '../src/components/map/referenceCoordinates.js';
 
 const manifest = { id: 'run', image_size: [2560, 2560], bounds: { west: 32.33, east: 32.34, south: 41.63, north: 41.64 },
   artifacts: { 'image.png': { sha256: 'fixed-image-hash' } } };
@@ -32,4 +32,22 @@ test('incomplete manual annotation cannot accidentally claim full reference cove
   const data = referenceCollection([], manifest, false);
   assert.equal(data.meta.reference_complete, false);
   assert.deepEqual(data.features, []);
+});
+
+
+test('selectRedrawSample and computeRedrawAudit measure 20% blind redraw IoU (QA-15)', () => {
+  const mk = (id, x) => ({ id, rings: [[[x, 100], [x + 100, 100], [x + 100, 200], [x, 200]]] });
+  const buildings = Array.from({ length: 10 }, (_, i) => mk(`b${i}`, i * 150));
+  const sampleA = selectRedrawSample(buildings, 0.2, 2026);
+  const sampleB = selectRedrawSample(buildings, 0.2, 2026);
+  assert.deepEqual(sampleA, sampleB);
+  assert.equal(sampleA.length, 2);
+  const redraw = sampleA.map(id => {
+    const orig = buildings.find(b => b.id === id);
+    return { id: `r_${id}`, rings: [orig.rings[0].map(([x, y]) => [x + 2, y])] };
+  });
+  const audit = computeRedrawAudit(buildings, sampleA, redraw);
+  assert.ok(audit.meanIoU > 0.9, `expected IoU > 0.9, got ${audit.meanIoU}`);
+  assert.equal(audit.buildingFraction, 0.2);
+  assert.ok(Math.abs(audit.areaFraction - 0.2) < 1e-6);
 });

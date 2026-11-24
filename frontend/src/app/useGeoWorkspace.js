@@ -34,11 +34,14 @@ export default function useGeoWorkspace() {
     return Number.isInteger(n) && n >= 1 && n <= 16 ? n : 1;
   };
   const [screen, setScreenState] = useState(hashScreen);
+  const navGuardRef = useRef(null);
+  const setNavigationGuard = useCallback(fn => { navGuardRef.current = fn; }, []);
   const setScreen = useCallback(n => {
+    if (n !== screen && navGuardRef.current && !navGuardRef.current(n)) return;
     setScreenState(n);
     const hash = `#/${String(n).padStart(2, '0')}`;
     if (window.location.hash !== hash) window.history.pushState(null, '', hash);
-  }, []);
+  }, [screen]);
   useEffect(() => {
     const onPop = () => setScreenState(hashScreen());
     window.addEventListener('popstate', onPop);
@@ -446,7 +449,7 @@ export default function useGeoWorkspace() {
     batch, floorsBatch, osmBatch, notify]);
 
   return {
-    screen, setScreen, viewState, setViewState, basemap, setBasemap,
+    screen, setScreen, setNavigationGuard, viewState, setViewState, basemap, setBasemap,
     geoJson, roadsGeoJson, buildings, roads, counts, meta: geoJson?.meta ?? null,
     isAnalyzing, isAiEnriching, isLoadingRoads, error, setError, toast, notify, regionName, setRegionName,
     analysisLog, backendOnline, evaluation, setEvaluation, frozenModel, setFrozenModel, analyze, fetchRoads, searchLocations, editor,
