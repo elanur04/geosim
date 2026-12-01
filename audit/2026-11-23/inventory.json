@@ -1,0 +1,106 @@
+{
+  "archive_count": 132,
+  "status_counts": {
+    "partial": 17,
+    "complete": 115
+  },
+  "provider_counts": {
+    "unknown": 21,
+    "geoai": 4,
+    "roboflow": 107
+  },
+  "reference_count": 0,
+  "references": [],
+  "latest_three_integrity": [
+    {
+      "run": "20261123T153358_c66961976521",
+      "artifact": "osm.geojson",
+      "valid": true
+    },
+    {
+      "run": "20261123T153358_c66961976521",
+      "artifact": "ai.geojson",
+      "valid": true
+    },
+    {
+      "run": "20261123T153358_c66961976521",
+      "artifact": "hybrid.geojson",
+      "valid": true
+    },
+    {
+      "run": "20261123T153358_c66961976521",
+      "artifact": "ai-raw.geojson",
+      "valid": true
+    },
+    {
+      "run": "20261123T153358_c66961976521",
+      "artifact": "model-output.json",
+      "valid": true
+    },
+    {
+      "run": "20261123T153358_c66961976521",
+      "artifact": "image.png",
+      "valid": true
+    },
+    {
+      "run": "20261123T152846_dfe6d7a92efb",
+      "artifact": "osm.geojson",
+      "valid": true
+    },
+    {
+      "run": "20261123T152846_dfe6d7a92efb",
+      "artifact": "ai.geojson",
+      "valid": true
+    },
+    {
+      "run": "20261123T152846_dfe6d7a92efb",
+      "artifact": "hybrid.geojson",
+      "valid": true
+    },
+    {
+      "run": "20261123T152846_dfe6d7a92efb",
+      "artifact": "ai-raw.geojson",
+      "valid": true
+    },
+    {
+      "run": "20261123T152846_dfe6d7a92efb",
+      "artifact": "model-output.json",
+      "valid": true
+    },
+    {
+      "run": "20261123T152846_dfe6d7a92efb",
+      "artifact": "image.png",
+      "valid": true
+    },
+    {
+      "run": "20261123T152521_90be391ba047",
+      "artifact": "osm.geojson",
+      "valid": true
+    },
+    {
+      "run": "20261123T152521_90be391ba047",
+      "artifact": "ai.geojson",
+      "valid": true
+    },
+    {
+      "run": "20261123T152521_90be391ba047",
+      "artifact": "hybrid.geojson",
+      "valid": true
+    },
+    {
+      "run": "20261123T152521_90be391ba047",
+      "artifact": "ai-raw.geojson",
+      "valid": true
+    },
+    {
+      "run": "20261123T152521_90be391ba047",
+      "artifact": "model-output.json",
+      "valid": true
+    },
+    {
+      "run": "20261123T152521_90be391ba047",
+      "artifact": "image.png",
+      "valid": true
+    }
+  ]
+}

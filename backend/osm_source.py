@@ -228,5 +228,6 @@ def supplement_buildings(original, fallback):
         if any(geom.intersection(geoms[int(i)]).area / max(min(geom.area, geoms[int(i)].area), 1e-15) > 0.3
                for i in tree.query(geom)):
             continue
-        result.append(feature)
+        # Mapbox eki işaretlenir: "yalnız OSM" deney kolu ve arayüz bunları özgün OSM saymaz (QA-13)
+        result.append({**feature, "properties": {**feature.get("properties", {}), "geometry_source": "mapbox_vector"}})
     return result

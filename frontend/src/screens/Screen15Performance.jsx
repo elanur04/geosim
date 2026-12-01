@@ -52,7 +52,7 @@ export default function Screen15Performance() {
       else if (data.type === 'done') { setBench({ status: 'done', results: data.results, error: '' }); w.terminate(); }
       else if (data.type === 'error') { setBench({ status: 'error', results: [], error: data.message }); w.terminate(); }
     };
-    w.postMessage({ roads: ws.simRoads, buildings: ws.simBuildings, targets: TARGETS });
+    w.postMessage({ profile: ws.sim.settings.profile, roads: ws.simRoads, buildings: ws.simBuildings, boundary: ws.transfer?.simRing ?? ws.transfer?.ring, targets: TARGETS });
   };
 
   const log = ws.analysisLog.slice(0, 4);

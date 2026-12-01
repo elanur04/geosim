@@ -4,24 +4,8 @@ import { Button, Check, Detail, Note, Panel, Pill, Steps } from '../app/ui';
 import { BACKEND_URL, MODEL_CONFIDENCE, fmt } from '../app/constants';
 
 const NAMES = { yolo: 'Yerel YOLOv8-seg', roboflow: 'Bulut model', geoai: 'Açık ağırlıklı hazır model (GeoAI)' };
-const SAMPLE_LOSS = [1.05, 0.92, 0.84, 0.77, 0.71, 0.66, 0.61, 0.57, 0.54, 0.52, 0.51, 0.50, 0.49, 0.485, 0.48, 0.48];
 const THRESHOLDS = [0.25, 0.4, 0.6];
 const STORE_KEY = 'geosim.frozenModel';
-
-function LossChart() {
-  const W = 600, H = 220, L = 50, B = 30, max = 1.2, min = 0.3;
-  const x = i => L + (i / (SAMPLE_LOSS.length - 1)) * (W - L - 20);
-  const y = v => 10 + ((max - v) / (max - min)) * (H - B - 10);
-  return (
-    <svg className="gs-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Örnek kayıp eğrisi">
-      {[1.2, 0.9, 0.6, 0.3].map(v => (
-        <g key={v}><line x1={L} x2={W - 20} y1={y(v)} y2={y(v)} stroke="#263b45" /><text x={L - 10} y={y(v) + 4} fill="#87a2b0" fontSize="11" textAnchor="end">{fmt.dec(v, 1)}</text></g>
-      ))}
-      {[0, 100, 200, 300].map((e, i) => <text key={e} x={x((i / 3) * (SAMPLE_LOSS.length - 1))} y={H - 8} fill="#87a2b0" fontSize="11" textAnchor="middle">{e}{e === 300 ? ' epok' : ''}</text>)}
-      <polyline fill="none" stroke="#6cddba" strokeWidth="2.5" points={SAMPLE_LOSS.map((v, i) => `${x(i)},${y(v)}`).join(' ')} />
-    </svg>
-  );
-}
 
 export default function Screen11Model() {
   const ws = useWorkspace();
@@ -93,8 +77,11 @@ export default function Screen11Model() {
             </div>
             {!anyMeasured && <p className="gs-footnote">Ölçülmüş D1 sonucu yok. Referans çizimi ekranında D1 rolündeki bir pencerede "D1 eşiklerini karşılaştır" çalıştırıldığında yalnızca gerçek ve hazır ağırlıklı modeller aday olur.</p>}
           </Panel>
-          <Panel title="İnce ayar oturumu" action={<Pill tone="muted">Örnek kayıp eğrisi</Pill>}>
-            <LossChart />
+          <Panel title="İnce ayar oturumu" action={<Pill tone="muted">Henüz eğitim yok</Pill>}>
+            {/* Uydurma eğri gösterilmez: gerçek eğitim kaydı olunca kayıp eğrisi buraya eklenir */}
+            <p className="gs-muted" style={{ padding: '18px 4px', margin: 0 }}>
+              Henüz ince ayar eğitimi yapılmadı. Şu an hazır ağırlıklı modeller kullanılıyor; eğitim tamamlanınca kayıp eğrisi burada görünür.
+            </p>
             <div className="gs-grid2" style={{ gap: 14 }}>
               <div><Detail label="Eğitim penceresi">3</Detail><Detail label="Çıktı">ONNX / PyTorch</Detail></div>
               <div><Detail label="Ağırlık özeti">{providers.find(p => p.provider === 'yolo')?.weights_sha256?.slice(0, 12) ?? 'SHA-256 (eğitim sonrası)'}</Detail><Detail label="Eğitim betiği">backend/train_building_model.py</Detail></div>

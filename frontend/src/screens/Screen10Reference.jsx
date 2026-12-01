@@ -35,8 +35,18 @@ export default function Screen10Reference() {
   const [manifest, setManifest] = useState(null);
   const [busy, setBusy] = useState(false);
 
+  // QA-16: Kaydedilmemiş referans çizimi varken başka ekrana geçişi koru
+  const handleDirtyChange = useCallback(isDirty => {
+    if (isDirty) {
+      ws.setNavigationGuard(() => window.confirm('Kaydedilmemiş referans çiziminiz var. Yine de başka ekrana geçmek istiyor musunuz?'));
+    } else {
+      ws.setNavigationGuard(null);
+    }
+  }, [ws]);
+  useEffect(() => () => ws.setNavigationGuard(null), [ws]);
+
   useEffect(() => {
-    if (!selected && runs.length) setSelected((runs.find(r => r.status === 'complete') ?? runs[0]).id);
+    if (!selected && runs.length) setSelected((runs.find(r => r.status === 'complete' && r.reference_status === 'draft') ?? runs.find(r => r.status === 'complete') ?? runs[0]).id); // yarım kalan çizim öncelikli
   }, [runs, selected]);
 
   const open = async () => {
@@ -58,8 +68,11 @@ export default function Screen10Reference() {
         <Pill tone="muted">D1 / T1 / T2 / T3</Pill>
       </div>
       {manifest ? (
-        <ReferenceAnnotator key={manifest.id} manifest={manifest} backendUrl={BACKEND_URL} onClose={() => setManifest(null)}
-          onReport={ws.setEvaluation} />
+        <ReferenceAnnotator key={manifest.id} manifest={manifest} backendUrl={BACKEND_URL}
+          onClose={() => { handleDirtyChange(false); setManifest(null); }}
+          onReport={ws.setEvaluation}
+          onInvalidate={() => ws.setEvaluation(null)}
+          onDirtyChange={handleDirtyChange} />
       ) : (
         <Panel title="Referans penceresi seç" action={<Button small onClick={refresh}>Arşivi yenile</Button>}>
           {runs.length ? (

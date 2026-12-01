@@ -48,7 +48,7 @@ test('açı yardımcıları: göreli konum ve dönüş yönü (y kuzey, sola poz
 });
 
 test('sınıflandırma: geniş kavşak sinyalli (SUMO tahmini), dar yollar sağdan gelen, farklı sınıf ana-tali', () => {
-  const big = classifyJunctions(cross({ highway: 'primary', lanes: '4' }, { highway: 'secondary', lanes: '2' }));
+  const big = classifyJunctions(cross({ highway: 'primary', lanes: '4' }, { highway: 'secondary', lanes: '2' }), { tlsGuess: true });
   assert.equal(big.counts.signal, 1);
   const ctl = big.controls.find((c) => c.type === 'signal');
   assert.equal(ctl.source, 'guess');
@@ -68,14 +68,16 @@ test('sınıflandırma: geniş kavşak sinyalli (SUMO tahmini), dar yollar sağd
 });
 
 test('sınıflandırma: ana arter (trunk) kavşağı, servis yolları ve OSM ışığı', () => {
-  const trunk = classifyJunctions(cross({ highway: 'trunk', lanes: '6' }, { highway: 'primary', lanes: '4' }));
+  const trunk = classifyJunctions(cross({ highway: 'trunk', lanes: '6' }, { highway: 'primary', lanes: '4' }), { tlsGuess: true });
   assert.equal(trunk.counts.signal, 0); // katlı kavşak varsayımı: tahmin edilmez
-  const service = classifyJunctions(cross({ highway: 'service', lanes: '6' }, { highway: 'service', lanes: '6' }));
+  const service = classifyJunctions(cross({ highway: 'service', lanes: '6' }, { highway: 'service', lanes: '6' }), { tlsGuess: true });
   assert.equal(service.counts.signal, 0);
   // Yalnız konut sokakları: şerit toplamı eşiği aşsa da (6 × 50 = 300 km/sa) ışıksız
-  const residential = classifyJunctions(cross({ lanes: '4' }, { lanes: '2' }));
+  const residential = classifyJunctions(cross({ lanes: '4' }, { lanes: '2' }), { tlsGuess: true });
   assert.equal(residential.counts.signal, 0);
-  assert.equal(classifyJunctions(cross({ lanes: '4' }, { highway: 'tertiary', lanes: '2' })).counts.signal, 1);
+  assert.equal(classifyJunctions(cross({ lanes: '4' }, { highway: 'tertiary', lanes: '2' }), { tlsGuess: true }).counts.signal, 1);
+  // Varsayılan: OSM'de ışık yoksa geniş kavşak da sinyalsiz (uydurma ışık yok)
+  assert.equal(classifyJunctions(cross({ highway: 'primary', lanes: '4' }, { highway: 'secondary', lanes: '2' })).counts.signal, 0);
   // Işık kavşaktan 12 m önce (dur çizgisi), tahmin kapalıyken bile sinyal sayılır
   const roads = [road('w', [[-200, 0], [-12, 0], [0, 0]], {}, [1, 50, 0]), road('e', [[0, 0], [200, 0]], {}, [0, 2]),
     road('s', [[0, -200], [0, 0]], {}, [3, 0]), road('n', [[0, 0], [0, 200]], {}, [0, 4])];
@@ -92,7 +94,7 @@ test('bölünmüş yolların kesişimi tek sinyal grubu: iç kenarda ışık yok
     one('eb', [[-200, -5], [-5, -5], [5, -5], [200, -5]], [1, 10, 11, 2]), one('wb', [[200, 5], [5, 5], [-5, 5], [-200, 5]], [3, 12, 13, 4]),
     one('nb', [[5, -200], [5, -5], [5, 5], [5, 200]], [5, 11, 12, 6]), one('sb', [[-5, 200], [-5, 5], [-5, -5], [-5, -200]], [7, 13, 10, 8]),
   ], { boundary: RING(200) });
-  const jx = classifyJunctions(g);
+  const jx = classifyJunctions(g, { tlsGuess: true });
   assert.equal(jx.counts.signal, 1);
   const ctl = jx.controls[0];
   assert.equal(ctl.nodes.size, 4);
@@ -103,7 +105,7 @@ test('bölünmüş yolların kesişimi tek sinyal grubu: iç kenarda ışık yok
 
 test('sinyal durumu: her an en fazla bir faz yeşil/sarı; sarı ve tüm-kırmızı süreleri doğru', () => {
   const g = cross({ highway: 'primary', lanes: '4' }, { highway: 'secondary', lanes: '2' });
-  const ctl = classifyJunctions(g).controls[0];
+  const ctl = classifyJunctions(g, { tlsGuess: true }).controls[0];
   let greenS = 0, yellowS = 0;
   for (let t = 0; t < ctl.cycle; t += 0.1) {
     const states = ctl.approaches.map((_, k) => signalState(ctl, k, t));

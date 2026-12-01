@@ -1,5 +1,9 @@
 // Uygulamanın paylaşılan durumu: analiz, arama, düzenleyici, alan seçimi, simülasyona aktarım,
 // canlı simülasyon ve deney koşuları. Ekranlar bu durumu WorkspaceContext üzerinden okur.
+import { applyProfile } from '../simulation/profiles';
+import { GRAPH_DEFAULTS } from '../simulation/simController';
+import { DEFAULT_EXTERNAL_SHARE } from '../simulation/demand';
+import { SEEDS } from '../simulation/rng';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlyToInterpolator } from '@deck.gl/core';
 import useRegionWorkspace from '../components/map/useRegionWorkspace';
@@ -9,6 +13,7 @@ import {
   BACKEND_URL, INITIAL_VIEW, MAPBOX_TOKEN, HAS_MAPBOX, MODEL_PROVIDER, MODEL_CONFIDENCE, STUDY_DENSITIES,
   buildingSource, formatApiDetail, friendlyError, getViewportBoundingBox,
 } from './constants';
+import { connectedAreaRoads } from './areaNetwork';
 import { clipCollectionToArea, closeRing, polygonIssues, rectangleRing, ringBounds } from './geometry';
 
 export const FROZEN_MODEL_KEY = 'geosim.frozenModel';
@@ -34,11 +39,14 @@ export default function useGeoWorkspace() {
     return Number.isInteger(n) && n >= 1 && n <= 16 ? n : 1;
   };
   const [screen, setScreenState] = useState(hashScreen);
+  const navGuardRef = useRef(null);
+  const setNavigationGuard = useCallback(fn => { navGuardRef.current = fn; }, []);
   const setScreen = useCallback(n => {
+    if (n !== screen && navGuardRef.current && !navGuardRef.current(n)) return;
     setScreenState(n);
     const hash = `#/${String(n).padStart(2, '0')}`;
     if (window.location.hash !== hash) window.history.pushState(null, '', hash);
-  }, []);
+  }, [screen]);
   useEffect(() => {
     const onPop = () => setScreenState(hashScreen());
     window.addEventListener('popstate', onPop);
@@ -302,7 +310,8 @@ export default function useGeoWorkspace() {
 
   // ── Simülasyona aktarım: alan, geometri sürümüyle birlikte dondurulur ──
   const [transfer, setTransfer] = useState(null);
-  const transferArea = useCallback(({ purpose, studyName, area: override } = {}) => {
+  // context: keşifsel simülasyonda sokakları bağlamak için çevreden yol eklenir; bilimsel deneyde sınır aynen uygulanır
+  const transferArea = useCallback(({ purpose = 'Keşifsel simülasyon', studyName, area: override, context = purpose.startsWith('Keşifsel') } = {}) => {
     const a = override ?? area;
     const content = override
       ? clipCollectionToArea([...buildings, ...roads.map(r => ({ ...r, properties: { ...r.properties, type: 'road' } }))], override.ring)
@@ -310,15 +319,18 @@ export default function useGeoWorkspace() {
     if (!a || !content) { notify('Önce haritada bir çalışma alanı seçin.', 'error'); return false; }
     if (content.roads.length < 2) { notify('Seçili alanda simülasyon için yeterli yol yok.', 'error'); return false; }
     if (override) setArea(override);
+    const net = connectedAreaRoads(roads.map(r => ({ ...r, properties: { ...r.properties, type: 'road' } })), a.ring, { context });
     setTransfer({
-      id: a.id, regionName, ring: a.ring, bounds: ringBounds(a.ring), kind: a.kind,
-      roads: content.roads, buildings: content.buildings, clippedRoads: content.clippedRoads,
+      id: a.id, regionName, ring: a.ring, simRing: net.simRing, bounds: ringBounds(net.simRing), kind: a.kind,
+      roads: net.marginM ? net.roads : content.roads, buildings: content.buildings, clippedRoads: net.marginM ? net.clippedRoads : content.clippedRoads,
+      context, marginM: net.marginM, connectedShare: net.share, baseConnectedShare: net.baseShare,
       revision: savedRegion?.revision ?? null, regionId: savedRegion?.id ?? null, unsaved: hasEdits,
       sourceGeoJson: geoJson, sourceRoadsGeoJson: roadsGeoJson, sourceEditCount: editor.undoCount,
       sourceRun: geoJson?.meta?.analysis_run_id ?? null, osmLayer: geoJson?.meta?.osm_layer_source ?? null,
-      failedTiles: geoJson?.meta?.failed_tiles ?? 0, purpose: purpose ?? 'Keşifsel simülasyon',
+      failedTiles: geoJson?.meta?.failed_tiles ?? 0, purpose,
       studyName: studyName ?? `${regionName} · ulaşım senaryoları`, at: new Date().toISOString(),
     });
+    if (net.marginM) notify(`Seçilen sokaklar birbirine bağlansın diye çevreden ${net.marginM} m yol eklendi.`);
     return true;
   }, [area, areaContent, buildings, roads, regionName, savedRegion, hasEdits, geoJson, roadsGeoJson, editor.undoCount, notify]);
 
@@ -344,7 +356,7 @@ export default function useGeoWorkspace() {
 
   const simRoads = transfer?.roads ?? roads;
   const simBuildings = transfer?.buildings ?? buildings;
-  const simBoundary = transfer?.ring ?? null; // aktarılan alanın sınırı; yoksa yolların kutusu ('auto')
+  const simBoundary = transfer?.simRing ?? transfer?.ring ?? null; // aktarılan alanın sınırı; yoksa yolların kutusu ('auto')
   const sim = useTrafficSimulation({ roads: simRoads, buildings: simBuildings, enabled: simRoads.length > 1, initialRate: STUDY_DENSITIES.medium,
     boundary: simBoundary });
   const batch = useExperimentBatch('geosim.batch.main');
@@ -390,6 +402,7 @@ export default function useGeoWorkspace() {
     else {
       if (transfer.osmLayer !== 'original_osm') list.push('Özgün OSM katmanı gerekli (Mapbox yedeği kullanılamaz).');
       if (transfer.failedTiles) list.push(`${transfer.failedTiles} eksik görüntü karosu var.`);
+      if (transfer.marginM) list.push('Alan, yolları bağlamak için genişletilmiş; bilimsel deneyde seçili sınır aynen kullanılmalı.');
       if (!transfer.sourceRun) list.push('Analiz arşiv kimliği eksik.');
       if (transferStale) list.push('Harita aktarımdan sonra değişti; yeniden aktarılmalı.');
     }
@@ -397,7 +410,7 @@ export default function useGeoWorkspace() {
   }, [transfer, transferStale]);
   const scientificEligible = scientificIssues.length === 0;
 
-  const startBatch = useCallback(({ seeds, densities = STUDY_DENSITIES, scenarios, floorsMode, target = 'main', mode, windowRole } = {}) => {
+  const startBatch = useCallback(({ seeds = SEEDS, densities = STUDY_DENSITIES, scenarios, floorsMode, target = 'main', mode, windowRole } = {}) => {
     if (simRoads.length < 2) { notify('Deney için önce bir alanı simülasyona aktarın.', 'error'); return false; }
     const requestedScientific = mode === 'scientific' || (mode !== 'exploratory' && transfer?.purpose?.startsWith('Bilimsel'));
     if (requestedScientific && !scientificEligible) {
@@ -409,6 +422,9 @@ export default function useGeoWorkspace() {
       ? simBuildings.filter(b => b.properties?.source === 'osm' && b.properties?.geometry_source !== 'mapbox_vector' && !b.properties?.osm_fallback)
       : simBuildings;
     const arm = target === 'floors' ? 'floors_one' : target === 'osm' ? 'osm_only' : 'main';
+    // Bilimsel koşu her zaman araştırma profiliyle; canlı ekrandaki seçim ana deneyi değiştiremez
+    const profile = requestedScientific ? 'research' : sim.settings.profile;
+    const model = applyProfile({ profile, routing: sim.settings.routing, laneMode: sim.settings.laneMode, junctionControl: sim.settings.junctionControl });
     const runner = target === 'floors' ? floorsBatch : target === 'osm' ? osmBatch : batch;
     const activeModel = readFrozenModel() ?? frozenModel;
     const snapshot = {
@@ -421,14 +437,15 @@ export default function useGeoWorkspace() {
       sourceRun: transfer?.sourceRun ?? geoJson?.meta?.analysis_run_id ?? null,
       osmLayer: transfer?.osmLayer ?? geoJson?.meta?.osm_layer_source ?? null,
       failedTiles: transfer?.failedTiles ?? geoJson?.meta?.failed_tiles ?? 0,
-      area: transfer ? { id: transfer.id, kind: transfer.kind, ring: transfer.ring, revision: transfer.revision, transferred_at: transfer.at, purpose: transfer.purpose, buildings: armBuildings.length, roads: simRoads.length, clipped_roads: transfer.clippedRoads } : null,
+      area: transfer ? { id: transfer.id, kind: transfer.kind, ring: transfer.ring, sim_ring: transfer.simRing ?? transfer.ring, context_margin_m: transfer.marginM ?? 0, revision: transfer.revision, transferred_at: transfer.at, purpose: transfer.purpose, buildings: armBuildings.length, roads: simRoads.length, clipped_roads: transfer.clippedRoads } : null,
       model: activeModel ? { provider: activeModel.provider, threshold: activeModel.threshold, weights_sha256: activeModel.weights_sha256 ?? null } : { provider: geoJson?.meta?.model_provider ?? MODEL_PROVIDER, threshold: MODEL_CONFIDENCE, weights_sha256: null },
       simSettings: {
         floorsMode: floorsMode ?? sim.settings.floorsMode,
-        closeWayId: sim.settings.closeWayId ?? null,
-        routing: sim.settings.routing,
-        laneMode: sim.settings.laneMode,
-        junctionControl: sim.settings.junctionControl,
+        closeWayId: sim.settings.closeWayId ?? null, closeAt: sim.settings.closeAt ?? null,
+        closureRank: sim.settings.closureRank ?? 0, connectorRank: sim.settings.connectorRank ?? 0,
+        profile, routing: model.routing, laneMode: model.laneMode, junctionControl: model.junctionControl,
+        snapToleranceM: model.snapToleranceM ?? GRAPH_DEFAULTS.snapToleranceM,
+        externalShare: model.externalShare ?? DEFAULT_EXTERNAL_SHARE,
         densities,
         seeds,
       },
@@ -436,17 +453,17 @@ export default function useGeoWorkspace() {
     runner.start({
       arm, snapshot, roads: simRoads, buildings: armBuildings,
       floorsMode: floorsMode ?? sim.settings.floorsMode,
-      closeWayId: sim.settings.closeWayId, densities, seeds, scenarios,
-      boundary: simBoundary ?? undefined, routing: sim.settings.routing,
-      laneMode: sim.settings.laneMode, junctionControl: sim.settings.junctionControl,
+      closeWayId: sim.settings.closeWayId, closeAt: sim.settings.closeAt ?? undefined, closureRank: sim.settings.closureRank ?? 0, connectorRank: sim.settings.connectorRank ?? 0, densities, seeds, scenarios,
+      boundary: simBoundary ?? undefined, profile, routing: model.routing,
+      laneMode: model.laneMode, junctionControl: model.junctionControl,
     });
     return true;
   }, [simRoads, simBuildings, simBoundary, transfer, scientificEligible, scientificIssues, regionName, savedRegion, geoJson, frozenModel,
-    sim.settings.floorsMode, sim.settings.closeWayId, sim.settings.routing, sim.settings.laneMode, sim.settings.junctionControl,
+    sim.settings.floorsMode, sim.settings.closeWayId, sim.settings.closeAt, sim.settings.closureRank, sim.settings.connectorRank, sim.settings.routing, sim.settings.laneMode, sim.settings.junctionControl, sim.settings.profile,
     batch, floorsBatch, osmBatch, notify]);
 
   return {
-    screen, setScreen, viewState, setViewState, basemap, setBasemap,
+    screen, setScreen, setNavigationGuard, viewState, setViewState, basemap, setBasemap,
     geoJson, roadsGeoJson, buildings, roads, counts, meta: geoJson?.meta ?? null,
     isAnalyzing, isAiEnriching, isLoadingRoads, error, setError, toast, notify, regionName, setRegionName,
     analysisLog, backendOnline, evaluation, setEvaluation, frozenModel, setFrozenModel, analyze, fetchRoads, searchLocations, editor,

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mulberry32, deriveSeed, exponential, SEEDS } from '../src/simulation/rng.js';
-import { buildRoadGraph, closeEdges, addConnector, isDrivable, directionLanes } from '../src/simulation/roadGraph.js';
+import { buildRoadGraph, closeEdges, addConnector, isDrivable, directionLanes, roadLevel } from '../src/simulation/roadGraph.js';
 import { shortestRoute } from '../src/simulation/routing.js';
 import { idmAcceleration, IDM_DEFAULTS } from '../src/simulation/idm.js';
 import { nodeWeights, makeSampler, odWeights, makeOdSampler } from '../src/simulation/demand.js';
 import { Simulation, DT } from '../src/simulation/engine.js';
 import { buildScenarios, describe as stats } from '../src/simulation/scenarios.js';
+import { graphOptions } from '../src/simulation/simController.js';
 
 const LON0 = 32.34, LAT0 = 41.63;
 const DX = 1 / (111320 * Math.cos(LAT0 * Math.PI / 180)), DY = 1 / 111320;
@@ -154,6 +155,12 @@ function setup() {
   const g = buildRoadGraph(gridRoads());
   return { g, demand: nodeWeights(g, gridBuildings()) };
 }
+// Izgarada kısayol yeri yok (en fazla 1,4 kat dolanma); uçları 100 m, yol üzerinden 340 m olan iki çıkmaz sokak eklenir
+const stubRoads = () => [road('c1', [[100, 300], [100, 420]], {}, [31, 91]), road('c2', [[200, 300], [200, 420]], {}, [32, 92])];
+function setupStubs() {
+  const g = buildRoadGraph([...gridRoads(), ...stubRoads()]);
+  return { g, demand: nodeWeights(g, gridBuildings()) };
+}
 
 test('simülasyon deterministik: aynı tohum aynı sonuç, farklı tohum farklı sonuç', () => {
   const { g, demand } = setup();
@@ -182,7 +189,7 @@ test('yoğunluk arttıkça hız düşer, süre ve gecikme artar (kilitlenme yok)
 });
 
 test('senaryolar aynı varış dizisini kullanır (ortak rastgele sayılar)', () => {
-  const { g, demand } = setup();
+  const { g, demand } = setupStubs();
   const sc = buildScenarios(g, demand.weights);
   assert.deepEqual(Object.keys(sc), ['S0', 'S1', 'S2']);
   const arrivals = Object.values(sc).map((s) => new Simulation(s.graph, demand.weights, { rate: 0.35, seed: SEEDS[0], warmup: 20, measure: 100 }).run().arrivals);
@@ -220,6 +227,17 @@ test('sınır kapısı: alan sınırında kesilen tek yönlü yol budanmaz, giri
   assert.deepEqual([gw[0].gateway.entry, gw[0].gateway.exit], [false, true]);
   assert.equal(g.report.exitGateways, 1);
   assert.equal(g.report.droppedEdges, 0);
+});
+
+test('sınır kapısı: sınırdan 25–60 m içeride kesilen ana yol girişi korunur, mahalle çıkmazı kapı olmaz', () => {
+  // Sınır x = 400; her iki uç da sınıra 40 m
+  const ring = [at(-50, -50), at(400, -50), at(400, 250), at(-50, 250), at(-50, -50)];
+  const build = (highway, x = 360) => buildRoadGraph(
+    [...gridRoads(3), road('entry', [[x, 100], [200, 100]], { oneway: 'yes', highway }, [98, 12])], graphOptions({ boundary: ring }));
+  const art = build('primary').nodes.filter((n) => n.gateway);
+  assert.deepEqual(art.map((n) => [n.gateway.entry, n.gateway.exit]), [[true, false]]);
+  assert.equal(build('residential').nodes.filter((n) => n.gateway).length, 0);
+  assert.equal(build('primary', 320).nodes.filter((n) => n.gateway).length, 0); // 80 m: içeride
 });
 
 test('talep: kapılar yalnız üretir/çeker, hedef daima ulaşılabilir ve kaynaktan farklı', () => {
@@ -335,6 +353,31 @@ test('basit kavşak modeli: kapı şerit başına; ara düğümde kapı yok', ()
   assert.equal(sim.gates[idx(77)], null);            // çıkmaz uç: kapı yok
 });
 
+test('alt/üst geçit: çizim katmanı yoldan gelir; köprüdeki ve alttaki araç birbirini etkilemez', () => {
+  assert.deepEqual([{}, { bridge: 'yes' }, { tunnel: 'yes' }, { bridge: 'yes', layer: '2' }, { layer: '-1' }, { bridge: 'no', layer: '0' }, { bridge: 'viaduct', layer: null }].map(roadLevel),
+    [0, 1, -1, 2, -1, 0, 1]);
+  const under = road('under', [[0, 0], [400, 0]], { oneway: 'yes' }), over = road('over', [[200, -200], [200, 200]], { bridge: 'yes', layer: '1', oneway: 'yes' });
+  const run = (roads) => {
+    const g = buildRoadGraph(roads, { pruneToMainComponent: false });
+    const sim = new Simulation(g, new Float64Array(g.nodes.length).fill(1), { rate: 0.3, seed: SEEDS[0], externalShare: 0, routing: 'static' });
+    return { g, sim };
+  };
+  const { g, sim } = run([under, over]);
+  assert.equal(g.edges.length, 2); // kesişimde düğüm yok
+  assert.deepEqual(g.edges.map((e) => e.level).sort(), [0, 1]);
+  // Üstte duran araç, alttakinin kesişimden hız kesmeden geçmesini engellemez
+  const [lo, hi] = [g.edges.findIndex((e) => e.level === 0), g.edges.findIndex((e) => e.level === 1)];
+  const veh = (id, ei, pos, v) => ({ id, origin: 0, dest: 0, route: [ei], routeIdx: 0, lane: 0, pos, v, created: 0, entered: 0, freeFlow: 1, traveled: 0, distance: 0, waitSince: null, edge: ei, nextReroute: Infinity });
+  sim.rate = 0; sim.nextArrival = Infinity;
+  const a = veh(1, lo, 150, 13), b = veh(2, hi, 199, 0);
+  sim.queues[lo][0].push(a); sim.queues[hi][0].push(b);
+  assert.deepEqual([...sim.vehicleLevels()].sort(), [0, 1]);
+  let vmin = Infinity;
+  for (let i = 0; i < 80; i++) { b.v = 0; b.pos = 199; sim.step(); vmin = Math.min(vmin, a.v); }
+  assert.ok(a.pos > 220, `konum ${a.pos}`);
+  assert.ok(vmin > 12, `hız ${vmin}`);
+});
+
 test('çizim: her şeritteki araç çizilen asfaltın içinde kalır (tek/çift yön, 1–4 şerit, Mapbox dar genişlik)', async () => {
   const { laneOffset, roadWidth, LANE_WIDTH_M } = await import('../src/app/laneGeometry.js');
   const halfCar = 1.9 / 2;
@@ -361,4 +404,19 @@ test('çizim: her şeritteki araç çizilen asfaltın içinde kalır (tek/çift 
       if (sim.twoWay[ei]) assert.ok(laneOffset(e.lanes - 1, e.lanes, true) >= LANE_WIDTH_M / 2 - 1e-9);
     });
   }
+});
+
+test('kuyruk aralığı: baştan kesintisiz duranlar; arada hareketli araç kuyruğu böler', () => {
+  const g = buildRoadGraph([road('a', [[0, 0], [200, 0]], { oneway: 'yes' })], { pruneToMainComponent: false });
+  const sim = new Simulation(g, new Float64Array(g.nodes.length).fill(1), { rate: 0.1, seed: SEEDS[0] });
+  const v = (pos, speed) => ({ id: pos, pos, v: speed, route: [0], routeIdx: 0, lane: 0 });
+  sim.queues[0][0].push(v(190, 0), v(183, 0.5), v(176, 4), v(150, 0), v(100, 12));
+  const [qs, qe, ss, se] = sim.queueExtents();
+  // Çıkmaz uçlarda çizim payı 1,5 m (kavşak yok)
+  const L = g.edges[0].length, a = 1.5, k = (L - 2 * a) / L, d = (p) => a + p * k;
+  assert.ok(Math.abs(qe - d(190)) < 1e-4 && Math.abs(qs - d(183 - 4.5)) < 1e-4); // 2 araç; 4 m/sn'lik araç keser
+  assert.ok(Math.abs(ss - d(150 - 4.5)) < 1e-4 && Math.abs(se - d(190)) < 1e-4); // yavaş bölge 4 araç
+  sim.queues[0][0].length = 0;
+  const [es, ee] = sim.queueExtents();
+  assert.equal(es, ee);
 });

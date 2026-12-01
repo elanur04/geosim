@@ -1,0 +1,214 @@
+[
+  {
+    "name": "model status",
+    "status": 200,
+    "seconds": 2.079
+  },
+  {
+    "name": "missing region",
+    "status": 404,
+    "seconds": 2.035,
+    "detail": {
+      "detail": "Kayıtlı bölge bulunamadı."
+    }
+  },
+  {
+    "name": "invalid revision",
+    "status": 422,
+    "seconds": 2.057,
+    "detail": {
+      "detail": [
+        {
+          "type": "greater_than_equal",
+          "loc": [
+            "query",
+            "revision"
+          ],
+          "msg": "Input should be greater than or equal to 1",
+          "input": "0",
+          "ctx": {
+            "ge": 1
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid archive id",
+    "status": 422,
+    "seconds": 2.055,
+    "detail": {
+      "detail": "Geçersiz analiz kaydı kimliği."
+    }
+  },
+  {
+    "name": "invalid analyze latitude",
+    "status": 422,
+    "seconds": 2.016,
+    "detail": {
+      "detail": [
+        {
+          "type": "less_than_equal",
+          "loc": [
+            "body",
+            "latitude"
+          ],
+          "msg": "Input should be less than or equal to 85",
+          "input": 89,
+          "ctx": {
+            "le": 85.0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid analyze provider",
+    "status": 422,
+    "seconds": 2.023,
+    "detail": {
+      "detail": [
+        {
+          "type": "literal_error",
+          "loc": [
+            "body",
+            "model_provider"
+          ],
+          "msg": "Input should be 'roboflow', 'geoai' or 'yolo'",
+          "input": "not-a-provider",
+          "ctx": {
+            "expected": "'roboflow', 'geoai' or 'yolo'"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "Balat fast analysis",
+    "status": 200,
+    "seconds": 2.522,
+    "features": 1565,
+    "meta": {
+      "analysis_run_id": null,
+      "model_provider": "roboflow",
+      "tiles": 0,
+      "failed_tiles": 0,
+      "osm_layer_source": "original_osm",
+      "osm_input_complete": true,
+      "roboflow_error": null,
+      "timings": {
+        "fetch_mapbox_osm_vectors_s": 0.078,
+        "osm_wait_s": 0.078,
+        "merge_s": 0.097,
+        "total_s": 0.444
+      },
+      "cache_hit": null
+    }
+  },
+  {
+    "name": "Balat hybrid analysis",
+    "status": 200,
+    "seconds": 2.111,
+    "features": 1582,
+    "meta": {
+      "analysis_run_id": "20261123T153922_b9dcddf038ba",
+      "model_provider": "roboflow",
+      "tiles": 25,
+      "failed_tiles": 0,
+      "osm_layer_source": "original_osm",
+      "osm_input_complete": true,
+      "roboflow_error": null,
+      "timings": {
+        "fetch_mapbox_osm_vectors_s": 0.162,
+        "mapbox_image_s": 0.749,
+        "scan_buildings_s": 4.35,
+        "roboflow_total_s": 4.35,
+        "roboflow_tiles_s": [
+          0.373,
+          0.395,
+          0.407,
+          0.421,
+          0.423,
+          0.426,
+          0.428,
+          0.436,
+          0.444,
+          0.446,
+          0.447,
+          0.448,
+          0.454,
+          0.463,
+          0.485,
+          0.488,
+          0.585,
+          0.728,
+          0.904,
+          0.938,
+          1.015,
+          1.024,
+          1.08,
+          1.093,
+          1.104
+        ],
+        "osm_wait_s": 0.0,
+        "roboflow_to_geojson_s": 0.734,
+        "merge_s": 0.69,
+        "total_s": 9.295
+      },
+      "cache_hit": null
+    }
+  },
+  {
+    "name": "Balat hybrid repeat/cache",
+    "status": 200,
+    "seconds": 2.1,
+    "features": 1582,
+    "meta": {
+      "analysis_run_id": "20261123T153922_b9dcddf038ba",
+      "model_provider": "roboflow",
+      "tiles": 25,
+      "failed_tiles": 0,
+      "osm_layer_source": "original_osm",
+      "osm_input_complete": true,
+      "roboflow_error": null,
+      "timings": {
+        "fetch_mapbox_osm_vectors_s": 0.162,
+        "mapbox_image_s": 0.749,
+        "scan_buildings_s": 4.35,
+        "roboflow_total_s": 4.35,
+        "roboflow_tiles_s": [
+          0.373,
+          0.395,
+          0.407,
+          0.421,
+          0.423,
+          0.426,
+          0.428,
+          0.436,
+          0.444,
+          0.446,
+          0.447,
+          0.448,
+          0.454,
+          0.463,
+          0.485,
+          0.488,
+          0.585,
+          0.728,
+          0.904,
+          0.938,
+          1.015,
+          1.024,
+          1.08,
+          1.093,
+          1.104
+        ],
+        "osm_wait_s": 0.0,
+        "roboflow_to_geojson_s": 0.734,
+        "merge_s": 0.69,
+        "total_s": 9.295
+      },
+      "cache_hit": null
+    }
+  }
+]

@@ -1,0 +1,7 @@
+{
+  "id": "QA-12",
+  "observed": "Simulation demand ignores courtyard holes",
+  "reproduced": false,
+  "uiArea": 7014.361328125,
+  "engineArea": 6995.439304430503
+}

@@ -1,0 +1,25 @@
+[
+  {
+    "id": "QA-09",
+    "observed": "Unmeasured sample YOLO beats measured Roboflow and can be frozen despite missing weights",
+    "reproduced": false,
+    "frozen": {
+      "provider": "roboflow",
+      "threshold": 0.25,
+      "measured": true,
+      "at": "2026-11-24T10:58:45.866Z",
+      "weights_sha256": null,
+      "evaluation_run": null
+    }
+  },
+  {
+    "id": "QA-10",
+    "observed": "Test window selector changes label but not data",
+    "reproduced": false
+  },
+  {
+    "id": "QA-11",
+    "observed": "Shift-corrected arm selector does not change measured values",
+    "reproduced": false
+  }
+]

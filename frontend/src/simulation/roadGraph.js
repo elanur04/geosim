@@ -74,6 +74,16 @@ export function directionLanes(props, oneway, forward, laneMode = 'osm') {
   return { lanes: DEFAULT_LANES[props.highway ?? props.class] ?? 1, source: 'default' };
 }
 
+// Çizim katmanı (alt/üst geçit sırası): OSM/Mapbox layer; yoksa köprü 1, tünel −1, zemin 0.
+// Fiziği etkilemez; hangi yolun üstte çizileceğini belirler.
+export function roadLevel(p) {
+  const n = Number.parseInt(p?.layer, 10);
+  if (Number.isFinite(n) && n !== 0) return Math.max(-5, Math.min(5, n));
+  const yes = (v) => v != null && !['no', 'false', '0', ''].includes(String(v).toLowerCase());
+  if (yes(p?.tunnel)) return -1;
+  return yes(p?.bridge) ? 1 : 0;
+}
+
 const levelKey = (p) => `${p.layer ?? '0'}|${p.bridge ?? 'no'}|${p.tunnel ?? 'no'}`;
 const coordKey = (c) => `c${Math.round(c[0] * 1e7)},${Math.round(c[1] * 1e7)}`;
 
@@ -272,12 +282,17 @@ function distanceToRing(pt, ringXY) {
   return best;
 }
 
-// Tek komşulu (çıkmaz) ve sınıra `gatewayM` metreden yakın düğümleri kapı olarak işaretler.
-function markGateways(nodes, out, inc, edges, ringXY, gatewayM) {
+// Tek komşulu (çıkmaz) ve sınıra yakın düğümleri kapı olarak işaretler. Ana yollar (tertiary ve üstü) gerçekte
+// çıkmaz bitmez; OSM yolu sınırı tam izlemeden kesildiği için onlara daha geniş `arterialGatewayM` uygulanır.
+// Mahalle/servis çıkmazları dar `gatewayM` ile sınırlı kalır.
+const ARTERIAL_RANK = 3;
+function markGateways(nodes, out, inc, edges, ringXY, gatewayM, arterialGatewayM) {
   nodes.forEach((n, i) => {
     const neighbours = new Set([...out[i].map((ei) => edges[ei].to), ...inc[i].map((ei) => edges[ei].from)]);
-    if (neighbours.size !== 1 || distanceToRing([n.x, n.y], ringXY) > gatewayM) return;
+    if (neighbours.size !== 1) return;
     const via = edges[out[i][0] ?? inc[i][0]];
+    const limit = via.rank >= ARTERIAL_RANK ? Math.max(gatewayM, arterialGatewayM) : gatewayM;
+    if (distanceToRing([n.x, n.y], ringXY) > limit) return;
     n.gateway = { entry: out[i].length > 0, exit: inc[i].length > 0, highway: via.highway, lanes: via.lanes, rank: via.rank };
   });
 }
@@ -293,7 +308,7 @@ export function subgraph(graph, keepNode) {
 export function buildRoadGraph(features, options = {}) {
   // boundary: çalışma alanı halkası [[lon, lat], ...] ya da 'auto' (yolların sınırlayıcı kutusu); verilmezse kapı üretilmez.
   const { speedMode = 'fixed', fixedSpeed = DEFAULT_SPEED_MS, snapToleranceM = 1.5, pruneToMainComponent = true,
-    boundary = null, gatewayM = 25, laneMode = 'osm' } = options;
+    boundary = null, gatewayM = 25, arterialGatewayM = 60, laneMode = 'osm' } = options;
   const roads = [];
   for (const f of features || []) {
     const props = f.properties || {};
@@ -358,7 +373,7 @@ export function buildRoadGraph(features, options = {}) {
         const ln = directionLanes(w.props, dir !== 0, tag === '+', laneMode);
         return {
           id: `${w.id}:${b}${tag}`, wayId: w.id, osmId: w.props.osm_id ?? null, name: w.props.name ?? null,
-          highway: hw, rank: CLASS_RANK[hw] ?? 1, lanes: ln.lanes, laneSource: ln.source, from: f, to: t,
+          highway: hw, rank: CLASS_RANK[hw] ?? 1, lanes: ln.lanes, laneSource: ln.source, level: roadLevel(w.props), from: f, to: t,
           length, speed, freeFlowTime: length / speed, pts, cum: cumulativeLengths(pts),
         };
       };
@@ -385,7 +400,7 @@ export function buildRoadGraph(features, options = {}) {
     const ring = boundary === 'auto'
       ? [[lonMin, latMin], [lonMax, latMin], [lonMax, latMax], [lonMin, latMax], [lonMin, latMin]]
       : boundary;
-    markGateways(nodes, graph.out, graph.inc, edges, ring.map(([lon, lat]) => proj.toXY(lon, lat)), gatewayM);
+    markGateways(nodes, graph.out, graph.inc, edges, ring.map(([lon, lat]) => proj.toXY(lon, lat)), gatewayM, arterialGatewayM);
   }
   const scc = coreNetwork(nodes, graph.out, edges);
   const inMain = (i) => scc.keep[i] === 1;
@@ -440,7 +455,7 @@ export function addConnector(graph, fromLonLat, toLonLat, options = {}) {
   const length = Math.hypot(na.x - nb.x, na.y - nb.y);
   const make = (f, t, p, q, tag) => {
     const pts = [[p.x, p.y], [q.x, q.y]];
-    return { id: `${id}:${tag}`, wayId: id, osmId: null, name: null, highway, rank: CLASS_RANK[highway] ?? 1, lanes: 1,
+    return { id: `${id}:${tag}`, wayId: id, osmId: null, name: null, highway, rank: CLASS_RANK[highway] ?? 1, lanes: 1, level: 0,
       from: f, to: t, length, speed, freeFlowTime: length / speed, pts, cum: [0, length] };
   };
   const edges = graph.edges.map((e) => ({ ...e }));

@@ -1,0 +1,708 @@
+--- 1919B012605626_ELANUR BEYCAN_arastirma_onerisi (8).pdf
++++ tübitak_rapor.pdf
+@@ -12,7 +12,7 @@
+ Simülasyonunun Geliştirilmesi
+ Akademik Danışmanın Adı Soyadı: ONUR ÇAKIRGÖZ
+ ÖZET
+-Bilimsel Nitelik: Bu projede uydu görüntülerinden ve açık harita verilerinden yararlanılarak mahalle ölçeğinde bir 
++Bilimsel Nitelik: Bu projede uydu görüntülerinden ve aç ık harita verilerinden yararlanılarak mahalle ölçeğinde bir 
+ haritalama ve trafik akışı simülasyonu geliştirilmesi amaçlanmaktadır. Mevcut çalışmalar genellikle sadece bina tespit 
+ doğruluğuna odaklanır (Luo vd., 2021). Üretilen haritanın aynı ortamda düzenlenip ulaşım senaryolarıyla test edilmesi ise 
+ pek ele alınmamaktadır. Bu çalışmada örnek segmentasyonu çıktıları ile OpenStreetMap (OSM) verileri hibrit bir yapıda 
+@@ -20,26 +20,22 @@
+ Çalışmada hibrit birleştirmenin tekli yöntemlere (yalnızca OSM ve yalnızca yapay zekâ) göre bina tespit başarısına katkısı 
+ ölçülecektir. Ayrıca yol kapatma veya yeni bağlantı yolu açma gibi değişikliklerin farklı araç yoğunluklarında ortalama 
+ seyahat süresini nasıl etkilediği incelenecektir.
+-Yöntem: Seçilen bölgenin uydu görüntüsü çevrimiçi harita servisinden alınır ve örtüşmeli 640x640 piksellik karolara bölünür. 
++Yöntem: Seçilen bölgenin uydu görüntüsü çevrimiçi harita servisinden al ınır ve örtüşmeli 640x640 piksellik karolara bölünür. 
+ Bu karolar doğrulama penceresinde seçilen bir bina segmentasyon modeliyle işlenir (He vd., 2017; Akyon vd., 2022). 
+ Piksel maskeleri dik açılı poligonlara ve coğrafi koordinatlara dönüştürülür. Ardından bu veriler OSM bina ve yol 
+-katmanlarıyla birleştirilerek GeoJSON formatında sunulur (Butler vd., 2016). Güven eşiği seçimi (0,25, 0,40 ve 0,60) test 
+-bölgelerinden ayrı bir doğrulama penceresinde yapılacaktır. Model başarısı ise farklı yapı yoğunluklarına sahip üç 
+-mahallede, körleme yöntemiyle elle çizilen referans veriye karşı ölçülecektir. Değerlendirmede IoU, kesinlik, duyarlılık ve 
+-F1 skoru kullanılacaktır. Hibrit yöntem, yalnızca OSM ve yalnızca yapay zekâ yöntemleriyle eşleştirilmiş bootstrap (%95 
+-güven aralığı) testiyle karşılaştırılacaktır. Trafik simülasyonunda araç talebi bina alanı ve kat tahminine göre 
+-ağırlıklandırılır. Simülasyon; Poisson varış süreci, Dijkstra en kısa yol algoritması (Dijkstra, 1959) ve Akıllı Sürücü Modeli 
+-(IDM) (Treiber vd., 2000) ile çalışacaktır. Bu kapsamda 3 senaryo (mevcut ağ, yol kapatma, yeni yol açma) ve 3 yoğunluk 
+-düzeyi 10'ar tekrarla (toplam 90 koşu) test edilecektir.
+-Proje Yönetimi: Proje 11 aya yayılan beş iş paketinden oluşmaktadır. Birinci pakette (İP 1) veri bağdaştırıcıları, yerel OSM 
+-önbelleği, istek hız sınırlandırması ve referans veri seti hazırlanacaktır. İkinci pakette (İP 2) uydu görüntülerinden bina 
+-tespiti için YOLOv8-seg tabanlı yerel çıkarım yapısı kurulacak, model ince ayarı yapılacak ve doğrulama penceresinde 
+-model ve eşik seçimi tamamlanacaktır. Üçüncü pakette (İP 3) vektörleştirme, FFT kayma analizi ve hibrit birleştirme 
+-adımları tamamlanacaktır. Dördüncü pakette (İP 4) harita düzenleme arayüzü, yönlü yol grafı (Node/Edge) üretimi ve 
+-Web Worker tabanlı IDM trafik simülasyonu geliştirilecektir. Beşinci pakette (İP 5) ise 90 koşuluk deney otomasyonu ve 30 
+-FPS performans iyileştirmeleri yapılacaktır. Dış servis kesintisi, düşük model başarısı, işaretleme yükü, veri kaybı ve 
+-donanım sınırları için B planları hazırlanmıştır. Ön çalışmada bulut modeliyle üç örnek pencerede çalışma süreleri 
+-ölçülmüş, F1 henüz ölçülmemiştir.
++katmanlarıyla birleştirilerek GeoJSON formatında sunulur (Butler vd., 2016). Model ve güven eşiği, test bölgelerinden ayrı 
++bir doğrulama penceresinde seçilecektir. Model başarısı ise farklı yapı yoğunluklarına sahip üç mahallede, körleme 
++yöntemiyle elle çizilen referans veriye karşı ölçülecektir. Değerlendirmede IoU, kesinlik, duyarlılık ve F1 skoru 
++kullanılacaktır. Hibrit yöntem, tekli yöntemlerle eşleştirilmiş bootstrap (%95 güven aralığı) ile karşılaştırılacaktır. Trafik 
++simülasyonunda araç talebi bina alanı ve kat tahminine göre ağırlıklandırılır. Simülasyon; Poisson varış süreci, Dijkstra en 
++kısa yol algoritması (Dijkstra, 1959) ve Akıllı Sürücü Modeli (IDM) (Treiber vd., 2000) ile çalışacaktır. Bu kapsamda 3 
++senaryo (mevcut ağ, yol kapatma, yeni yol açma) ve 3 yoğunluk düzeyi 10'ar tekrarla (toplam 90 koşu) test edilecektir.
++Proje Yönetimi: Proje 11 aya yay ılan beş iş paketinden oluşmaktadır. İP 1'de veri bağdaştırıcıları ve körleme ile referans 
++veri seti hazırlanacaktır. İP 2'de YOLOv8-seg modelinin ince ayarı yapılacak, model ve eşik doğrulama penceresinde 
++seçilecektir. İP 3'te vektörleştirme, kayma analizi ve hibrit birleştirme tamamlanacaktır. İP 4'te harita düzenleme arayüzü, 
++yönlü yol grafı ve IDM trafik simülasyonu geliştirilecektir. İP 5'te trafik deneyleri ve performans testleri yapılacaktır. 
++Başlıca riskler için B planları hazırlanmıştır. Ön çalışmada bulut modeliyle üç örnek pencerede çalışma süreleri ölçülmüş, 
++F1 henüz ölçülmemiştir.
+ Yaygın Etki: Geliştirilecek prototip, yerel yönetimler ve planlamacılar gibi potansiyel kullanıcılar için senaryo karşılaştırma 
+ olanağı sağlayacaktır. Kullanıcılar mahalle ölçeğindeki yayalaştırma veya yeni yol açma kararlarını uygulama öncesinde 
+ deneyebilecektir. Projenin kaynak kodları ve değerlendirme betikleri açık kaynak olarak paylaşılacaktır. Ayrıca bulguların 
+@@ -61,7 +57,7 @@
+ modelleme, sıfırdan derin ağ eğitimi, canlı kamera/sensör akışı ve tüm kenti kapsayan makro analizler proje kapsamı 
+ dışındadır.
+ Konunun Önemi
+-Kentsel planlama ve ulaşım kararları güncel ve düzenlenebilir mekânsal verilere ihtiyaç duyar. Ancak ham uydu 
++Kentsel planlama ve ula şım kararları güncel ve düzenlenebilir mekânsal verilere ihtiyaç duyar. Ancak ham uydu 
+ görüntüsünden standart (GeoJSON) bir harita üreten ve bunu doğrudan trafik simülasyonuna bağlayan hafif 
+ (lightweight) araçlar oldukça sınırlıdır. Son yıllarda geliştirilen kent dijital ikizleri planlama süreçlerine önemli katkılar 
+ sunmaktadır (Luo vd., 2025). Buna karşın Rundel ve De Amicis (2023), simülasyon içeren dijital ikiz platformlarının yüksek 
+@@ -71,44 +67,44 @@
+ değildir. Önerilen proje, tek bir bilgisayardaki hafif yerel sunucu ve web tarayıcısıyla çalışan, dağıtık altyapı 
+ gerektirmeyen bir araştırma prototipi sunmaktadır.
+ Literatürdeki Eksiklik, Mevcut Veri Setleri/Araçlardan Farkı ve Bilimsel Niteliği
+-Uydu görüntülerinden bina tespiti yapmak için derin öğrenme yöntemleri sıklıkla kullanılmaktadır (Luo vd., 2021). Fakat bu 
++Uydu görüntülerinden bina tespiti yapmak için derin ö ğrenme yöntemleri sıklıkla kullanılmaktadır (Luo vd., 2021). Fakat bu 
+ çalışmalar genellikle sadece durağan poligon çıktıları üretir. Planlamacının bu çıktıları düzenleyip "eğer-ne olur" (what-if) 
+ trafik analizi yapabileceği bütünleşik bir simülasyon akışı sunulmaz. Öte yandan açık veri kaynağı olan OpenStreetMap 
+ (OSM) yol ağının 2017'de yayımlanan küresel tahmine göre yüzde 80'den fazlası tamamlanmıştır (Barrington-Leigh ve 
+ Millard-Ball, 2017). Ancak OSM'deki bina kayıtlarının tamlığı bölgeden bölgeye büyük farklar gösterir ve önemli eksikler 
+ barındırabilir (Hecht vd., 2013; Herfort vd., 2023). Vargas-Muñoz vd. (2019), derin öğrenme modelleriyle kırsal alanlardaki 
+ OSM bina kayıtlarının düzeltilebildiğini göstermiştir; bu proje benzer fikri kentsel dokularda sınayacaktır.
+-Günümüzde yapay zekâ ile üretilmiş küresel bina veri setleri (Microsoft) ve OSM verisini yapay zekâ tespitleriyle birleştiren 
+-açık platformlar (Overture Maps Foundation) bulunmaktadır. Ancak bu veri setleri ve mevcut simülasyon araçlarıyla 
+-karşılaştırıldığında projenin iki temel farkı öne çıkmaktadır. Birincisi, statik küresel veri setlerinden (Microsoft Global ML 
+-Building Footprints ve Overture Maps) olan farkıdır. Küresel veri setleri belirli aralıklarla toplu (batch) olarak üretilen 
+-durağan arşivlerdir ve görüntü tarihleri her zaman güncel değildir. Ayrıca bu arşivlerde aynı görüntü penceresi üzerinde 
+-yalnızca OSM, yalnızca yapay zekâ ve hibrit yöntemlerin el referansına karşı istatistiksel karşılaştırması yer almaz. Bu 
+-projede ise seçilen görüntü üzerinden anlık (on-demand) çıkarım yapılır; görüntü tarihi sağlayıcı bilgisi elverdiğince 
+-kaydedilir. Ek olarak OSM çatı-zemin kayması çapraz korelasyonla hesaplanır ve üç yöntemin başarısı aynı referans 
+-üzerinde güven aralıklarıyla ölçülür. İkincisi, mevcut simülasyon ve düzenleme araçlarından (SUMO, A/B Street ve Rapid) 
+-olan farkıdır. SUMO'nun OSM Web Wizard aracı (Eclipse SUMO; Lopez vd., 2018) sadece mevcut OSM verisiyle simülasyon 
+-kurar; uydu görüntüsünden eksik binaları tamamlamaz. Rapid editörü (Rapid Editor) ise OSM'ye veri eklemek için 
+-geliştirilmiştir ve içinde trafik simülasyonu barındırmaz. A/B Street (A/B Street) ise OSM tabanlı, tarayıcıda çalışabilen, yol 
+-düzenleme ve değişikliklerin etkisini ölçme imkânı sunan açık kaynaklı bir simülatördür; ancak uydu görüntüsünden bina 
+-çıkarımı ve doğruluk ölçümü içermez. Bu proje; görüntüden hibrit harita üretimini, geometri düzenlemeyi ve bina ağırlıklı 
+-trafik simülasyonunu tek bir akışta birleştirmektedir. Özgün katkı tekil bileşenlerde değil, bu bütünleşmenin 
+-ölçülmesindedir: harita kaynağının simülasyon sonucunu ne kadar değiştirdiği de ölçülecektir.
+-Araştırma Sorusu ve Hipotezler: Birinci araştırma sorusu (AS1): Uydu görüntüsünden örnek segmentasyonu ile elde 
++Günümüzde yapay zekâ ile üretilmi ş küresel bina veri setleri (Microsoft, 2022) ve OSM verisini yapay zekâ tespitleriyle 
++birleştiren açık platformlar (Overture Maps Foundation, 2024) bulunmaktadır. Ancak bu veri setleri ve mevcut simülasyon 
++araçlarıyla karşılaştırıldığında projenin iki temel farkı öne çıkmaktadır. Birincisi, statik küresel veri setlerinden (Microsoft 
++Global ML Building Footprints ve Overture Maps) olan farkıdır. Küresel veri setleri belirli aralıklarla toplu (batch) olarak 
++üretilen durağan arşivlerdir ve görüntü tarihleri her zaman güncel değildir. Ayrıca bu arşivlerde aynı görüntü penceresi 
++üzerinde yalnızca OSM, yalnızca yapay zekâ ve hibrit yöntemlerin el referansına karşı istatistiksel karşılaştırması yer 
++almaz. Bu projede ise seçilen görüntü üzerinden anlık (on-demand) çıkarım yapılır; görüntü tarihi sağlayıcı bilgisi 
++elverdiğince kaydedilir. Ek olarak OSM çatı-zemin kayması çapraz korelasyonla hesaplanır ve üç yöntemin başarısı aynı 
++referans üzerinde güven aralıklarıyla ölçülür. İkincisi, mevcut simülasyon ve düzenleme araçlarından (SUMO, A/B Street 
++ve Rapid) olan farkıdır. SUMO'nun OSM Web Wizard aracı (Eclipse SUMO, 2019; Lopez vd., 2018) sadece mevcut OSM 
++verisiyle simülasyon kurar; uydu görüntüsünden eksik binaları tamamlamaz. Rapid editörü ise OSM'ye veri eklemek için 
++geliştirilmiştir ve içinde trafik simülasyonu barındırmaz (Rapid Editor, t.y.). A/B Street ise OSM tabanlı, tarayıcıda 
++çalışabilen, yol düzenleme ve değişikliklerin etkisini ölçme imkânı sunan açık kaynaklı bir simülatördür (A/B Street, t.y.); 
++ancak uydu görüntüsünden bina çıkarımı ve doğruluk ölçümü içermez. Bu proje; görüntüden hibrit harita üretimini, 
++geometri düzenlemeyi ve bina ağırlıklı trafik simülasyonunu tek bir akışta birleştirmektedir. Özgün katkı tekil bileşenlerde 
++değil, bu bütünleşmenin ölçülmesindedir: harita kaynağının simülasyon sonucunu ne kadar değiştirdiği de ölçülecektir.
++Araştırma Sorusu ve Hipotezler: Birinci ara ştırma sorusu (AS1): Uydu görüntüsünden örnek segmentasyonu ile elde 
+ edilen bina tespitlerini OSM verisiyle hibrit bir kuralla birleştirmek, tekli yöntemlere (yalnızca OSM veya yalnızca yapay 
+ zekâ) göre F1 doğruluğunu ne kadar değiştirir? Birinci hipotez (H1): Hibrit yöntemin F1 skoru, yalnızca OSM ve yalnızca 
+-yapay zekâ yöntemlerinin F1 skorlarından daha yüksektir. Deneylerde hedeflenen etki büyüklüğü 5 F1 puanıdır. F1 
+-farkının %95 güven aralığının alt sınırı 0'ın üzerindeyse H1 desteklenmiş sayılacak, 5 F1 puanı ise pratik anlamlılık hedefi 
+-olarak ayrıca raporlanacaktır. Hibrit yöntemin her iki tekli yönteme karşı F1 farkları eşleştirilmiş bootstrap (%95 güven 
+-aralığı) ile ölçülüp raporlanacaktır. Ayrıca OSM bina kayıtlarının daha eksik olduğu mahallelerde hibrit yöntemin 
+-katkısının daha yüksek olması beklenmektedir. Bu durum farklı yapı dokularına sahip üç bölgenin sonuçları 
+-karşılaştırılarak incelenecektir. İkinci araştırma sorusu (AS2): Yol ağında yapılan değişikliklerin (bir caddenin kapatılması 
+-veya yeni bağlantı yolu açılması) ortalama seyahat süresine ve hıza etkisi araç yoğunluğuna göre değişir mi? İkinci 
+-hipotez (H2): Aynı başlangıç-varış talebi altında yol kapatmanın yarattığı gecikme ve yeni yolun sağladığı süre kazancı, 
+-araç yoğunluğu arttıkça büyür. Sıfır hipotezine göre ise senaryolar arasındaki süre farkı yoğunluk düzeyinden 
+-bağımsızdır. Bu deneyde bağımsız değişkenler yol durumu (3 senaryo: mevcut ağ, yol kapatma, yeni yol açma) ve araç 
+-yoğunluğudur (3 düzey). Bağımlı değişkenler ise ortalama seyahat süresi ve ortalama hızdır. Ek olarak harita kaynağının 
+-(yalnızca OSM veya hibrit) mevcut ağdaki ortalama seyahat süresini ne kadar değiştirdiği keşifsel olarak raporlanacaktır.
++yapay zekâ yöntemlerinin F1 skorlarından daha yüksektir. F1 farkının %95 güven aralığının alt sınırı 0'ın üzerindeyse H1 
++desteklenmiş sayılacaktır. Pratik anlamlılık eşiği 5 F1 puanı olarak belirlenmiş olup farkın bu eşiği aşıp aşmadığı ayrıca 
++raporlanacaktır. Hibrit yöntemin her iki tekli yönteme karşı F1 farkları eşleştirilmiş bootstrap (%95 güven aralığı) ile 
++ölçülüp raporlanacaktır. Ayrıca OSM bina kayıtlarının daha eksik olduğu mahallelerde hibrit yöntemin katkısının daha 
++yüksek olması beklenmektedir. Bu durum farklı yapı dokularına sahip üç bölgenin sonuçları karşılaştırılarak 
++incelenecektir. İkinci araştırma sorusu (AS2): Yol ağında yapılan değişikliklerin (bir caddenin kapatılması veya yeni 
++bağlantı yolu açılması) ortalama seyahat süresine ve hıza etkisi araç yoğunluğuna göre değişir mi? İkinci hipotez (H2): 
++Aynı başlangıç-varış talebi altında yol kapatmanın yarattığı gecikme ve yeni yolun sağladığı süre kazancı, araç yoğunluğu 
++arttıkça büyür. Sıfır hipotezine göre ise senaryolar arasındaki süre farkı yoğunluk düzeyinden bağımsızdır. Bu deneyde 
++bağımsız değişkenler yol durumu (3 senaryo: mevcut ağ, yol kapatma, yeni yol açma) ve araç yoğunluğudur (3 düzey). 
++Bağımlı değişkenler ise ortalama seyahat süresi ve ortalama hızdır. Ek olarak harita kaynağının (yalnızca OSM veya hibrit) 
++mevcut ağdaki ortalama seyahat süresini ne kadar değiştirdiği keşifsel olarak raporlanacaktır.
+ 12. Kalkınma Planı ve 2030 Sanayi ve Teknoloji Stratejisi ile İlişki
+ Bu proje, On İkinci Kalkınma Planı (2024-2028) hedefleriyle uyumludur. Planda kent merkezlerinde taşıtlardan arındırılmış 
+ yaya bölgeleri oluşturulması ve kent içi ulaşım ağının verimli planlanması vurgulanmaktadır. Aynı zamanda kentsel 
+@@ -119,8 +115,9 @@
+ alanlar arasında sayılan yapay zekâ ve mobilite teknolojileriyle ve açık kaynak yazılımlara verilen önemle de ilişkilidir. Bu 
+ doğrultuda mahalle ölçeğinde çalışan açık kaynaklı bir prototip geliştirilecek ve dış servis bağımlılıkları şeffaf biçimde 
+ belgelenecektir.
++ 
+ 1.2. Amaç ve Hedefler
+-Bu projenin amacı, mahalle ölçeğinde uydu görüntüleri ile açık coğrafi verileri (OSM) birleştirerek eksik bina kayıtlarını 
++Bu projenin amac ı, mahalle ölçeğinde uydu görüntüleri ile açık coğrafi verileri (OSM) birleştirerek eksik bina kayıtlarını 
+ tamamlayan web tabanlı bir karar destek prototipi geliştirmektir. Geliştirilecek sistem, kullanıcıya tarayıcı üzerinde bina 
+ ve yol geometrilerini düzenleme imkânı tanıyacaktır. Aynı zamanda yol kapatma veya yeni yol çizme gibi değişikliklerin 
+ trafik akışına etkisini simülasyon yoluyla ölçecektir.
+@@ -128,10 +125,10 @@
+ 1. Farklı yapılaşma yoğunluklarını (seyrek, orta ve yoğun/bitişik nizam) temsil eden üç mahallede örnek segmentasyonu 
+ modeli ile OSM verisini birleştirmek. Güven eşiğini bağımsız bir doğrulama penceresinde seçtikten sonra, elle çizilmiş tam 
+ referansa karşı (IoU >= 0,50) üç yöntemin (yalnızca OSM, yalnızca yapay zekâ ve hibrit) F1 farklarını %95 eşleştirilmiş 
+-bootstrap güven aralığıyla raporlamak (hedeflenen etki büyüklüğü: en az 5 F1 puanı artış).
+-2. Yapay zekâ ve OSM çıktılarını düzenlenebilir standart GeoJSON formatına dönüştürmek. Topolojik onarım adımlarından 
++bootstrap güven aralığıyla raporlamak (5 F1 puanı, pratik anlamlılık eşiği olarak ayrıca değerlendirilecektir).
++2. Yapay zekâ ve OSM ç ıktılarını düzenlenebilir standart GeoJSON format ına dönüştürmek. Topolojik onarım adımlarından 
+ sonra geçerli ve kapalı (valid closed) poligon oranının en az %95 olmasını sağlamak.
+-3. Kullanıcıların tarayıcı üzerinde bina ve yolları seçebileceği, silebileceği, taşıyabileceği ve yeni bina/yol çizebileceği 
++3. Kullan ıcıların tarayıcı üzerinde bina ve yollar ı seçebileceği, silebileceği, taşıyabileceği ve yeni bina/yol çizebileceği 
+ etkileşimli bir web arayüzü geliştirmek. Yapılan tüm düzenlemeleri sürüm kontrollü olarak kaydetmek.
+ 4. Bina alanı ve kat tahminiyle ağırlıklandırılmış talep üretimi, Dijkstra rota seçimi ve Akıllı Sürücü Modeli (IDM) tabanlı bir 
+ trafik simülasyonu kurmak. 3 senaryo (mevcut ağ, yol kapatma, yeni bağlantı yolu açma), 3 yoğunluk düzeyi ve 10 tekrar 
+@@ -139,29 +136,27 @@
+ araçta en az 30 FPS kare hızına ve bölge başına en fazla 15 saniye analiz süresine ulaşmak.
+ 2. YÖNTEM
+ Araştırma Tasarımı ve Genel Mimari
+-Bu araştırma, doğruluk ölçümleri ve faktöriyel simülasyon deneyleri içeren uygulamalı bir yazılım çalışmasıdır. Sistem 
++Bu ara ştırma, doğruluk ölçümleri ve faktöriyel simülasyon deneyleri içeren uygulamalı bir yazılım çalışmasıdır. Sistem 
+ dört ana bileşenden oluşmaktadır: (1) veri edinimi ve örtüşmeli karolama, (2) örnek segmentasyonu ile bina çıkarımı, (3) 
+ vektörel dönüşüm ve hibrit birleştirme, (4) etkileşimli düzenleme arayüzü ve trafik akışı simülasyonu. Sistemin genel 
+-mimarisi ve veri akışı Şekil 1'de gösterilmiştir.
+-Yazılım altyapısı Python ve modern web teknolojileri üzerine kurulmuştur. Sunucu tarafında FastAPI, görüntü işlemede 
+-OpenCV, geometrik işlemlerde ise Shapely ve STRtree uzamsal indeksleme kullanılmaktadır. Bilimsel hesaplamalar 
+-NumPy ve SciPy ile yürütülmektedir. İstemci tarafında ise React ile WebGL tabanlı görselleştirme kütüphaneleri (deck.gl 
+-ve Mapbox GL JS) yer almaktadır. Sistemdeki tüm bileşenler kendi aralarında standart GeoJSON formatıyla (Butler vd., 
+-2016) veri alışverişi yapar.
++mimarisi ve veri akışı Şekil 1'de gösterilmiştir. Yazılım altyapısı Python ve modern web teknolojileri üzerine kurulmuştur. 
++Sunucu tarafında FastAPI, görüntü işlemede OpenCV, geometrik işlemlerde ise Shapely ve STRtree uzamsal indeksleme 
++kullanılmaktadır. Bilimsel hesaplamalar NumPy ve SciPy ile yürütülmektedir. İstemci tarafında ise React ile WebGL tabanlı 
++görselleştirme kütüphaneleri (deck.gl ve Mapbox GL JS) yer almaktadır. Sistemdeki tüm bileşenler kendi aralarında 
++standart GeoJSON formatıyla (Butler vd., 2016) veri alışverişi yapar.
+ Dış Hizmet Bağdaştırıcıları ve Çevrimdışı Tekrarlanabilirlik: Prototip, uydu görüntülerini Mapbox Static Images API 
+-(Mapbox) üzerinden alır. Kota aşımı durumunda arayüz altlığı otomatik olarak yedek bir uydu katmanına geçer. 
++(Mapbox, t.y.) üzerinden al ır. Kota aşımı durumunda arayüz altlığı otomatik olarak yedek bir uydu katmanına geçer. 
+ Değerlendirme ölçümleri yalnızca arşivlenmiş tek kaynaklı görüntülerle yapılır. Ön çalışmada harici bir bulut çıkarım 
+-servisi kullanılmıştır; projede yerel model ağırlıkları (YOLOv8-seg / ONNX) (Jocher vd.) eklenecek, ana model doğrulama 
+-penceresindeki sonuca göre seçilecektir. Açık vektör verileri OSM Overpass API (OpenStreetMap Wiki) üzerinden çekilir; 
+-ticari vektör karoları yalnızca canlı sorgularda yedek ve tamamlayıcı olarak kullanılır. Değerlendirmede "yalnızca OSM" 
+-kolu ile hibrit kol yalnızca özgün OSM anlık görüntüsünden oluşturulur; Mapbox vektör binaları bu kollara katılmaz. Dış 
+-servislere olan bağımlılığı azaltmak için her bileşen ayrı bir bağdaştırıcı (adapter) katman arkasında çalışır. Bu sayede ana 
+-iş akışı bozulmadan görüntü kaynağı, çıkarım modeli veya OSM sunucusu kolayca değiştirilebilir. Bilimsel 
+-tekrarlanabilirliği sağlamak amacıyla her analizde indirilen ham görüntü (image.png), OSM verisi (osm.geojson), model 
+-çıktısı (model-output.json) ve hibrit çıktı (hybrid.geojson) yerel arşivde (analysis_runs) saklanır. Her dosyaya ait SHA-256 
+-özetleri de kayıt altına alınır. Böylece dış servisler kapansa bile tüm doğruluk ölçümleri ve simülasyon deneyleri aynı 
+-girdilerle çevrimdışı olarak tekrarlanabilir.
+-1. Veri Edinimi ve Ön Hazırlık Bileşeni (Yol Haritası Aşama 1 / İP 1): Kullanıcı arayüzden bir merkez koordinat ve 
++servisi kullanılmıştır; projede yerel model ağırlıkları (YOLOv8-seg / ONNX) (Jocher vd., 2023) eklenecek, ana model 
++doğrulama penceresindeki sonuca göre seçilecektir. Açık vektör verileri OSM Overpass API (OpenStreetMap Wiki, 2009) 
++üzerinden çekilir; ticari vektör karoları yalnızca canlı sorgularda yedek ve tamamlayıcı olarak kullanılır. Değerlendirmede 
++"yalnızca OSM" kolu ile hibrit kol yalnızca özgün OSM anlık görüntüsünden oluşturulur; Mapbox vektör binaları bu kollara 
++katılmaz. Dış servislere olan bağımlılığı azaltmak için her bileşen ayrı bir bağdaştırıcı (adapter) katman arkasında çalışır. 
++Bu sayede ana iş akışı bozulmadan görüntü kaynağı, çıkarım modeli veya OSM sunucusu kolayca değiştirilebilir. Bilimsel 
++tekrarlanabilirliği sağlamak amacıyla her analizde indirilen ham görüntü, OSM verisi, model çıktısı ve hibrit çıktı yerel 
++arşivde saklanır. Her dosyaya ait SHA-256 özetleri de kayıt altına alınır. Böylece dış servisler kapansa bile tüm doğruluk 
++ölçümleri ve simülasyon deneyleri aynı girdilerle çevrimdışı olarak tekrarlanabilir.
++1. Veri Edinimi ve Ön Haz ırlık Bileşeni (Yol Haritası Aşama 1 / İP 1): Kullanıcı arayüzden bir merkez koordinat ve 
+ yakınlaştırma düzeyi (z) seçer. Görüntünün gerçek dünya coğrafi sınırları (kuzey, güney, doğu, batı) Web Mercator 
+ projeksiyon formülleriyle hesaplanır (Battersby vd., 2014). Bitişik nizam ve küçük çatıların net görünmesi için z < 17,5 
+ düzeylerinde görüntü @2x ölçeğinde (2560x2560 piksel, ~0,22 m/piksel) indirilir. Bu görüntü 128 piksel örtüşmeli 
+@@ -169,11 +164,11 @@
+ örtüşmeyle 3x3 düzende 9 adet karo işlenir. Büyük uydu görüntülerini bu şekilde örtüşmeli alt karolara bölerek taramak, 
+ küçük nesnelerin tespit başarısını artırmaktadır (Akyon vd., 2022). Çoklu karo isteklerinde sunucu zaman aşımına veya hız 
+ sınırına (HTTP 429) takılmamak için eşzamanlı istek sayısı sınırlandırılır (rate-limiting). Ayrıca değerlendirme bölgelerine 
+-ait OSM verileri öncelikli olarak yerel önbellekten (osm_sources) okunur. Her karodan çıkan sonuç, piksel kaydırma 
+-(offset) değeri eklenerek ana görüntü düzlemine yerleştirilir. Bu çalışmalar takvimin birinci iş paketini oluşturmaktadır.
+-2. Yapay Zekâ ile Bina Segmentasyonu Bileşeni (Yol Haritası Aşama 2 / İP 2): Her karodaki binalar örnek segmentasyonu 
+-(instance segmentation) yöntemiyle tespit edilir. Bu yöntem her binayı ayrı bir nesne olarak tanır ve piksel maskesini çıkarır 
+-(He vd., 2017). Ön denemelerde hazır çevrimiçi çıkarım modellerinin Türkiye'deki farklı çatı dokularında ve bitişik nizam 
++ait OSM verileri öncelikli olarak yerel önbellekten okunur. Her karodan çıkan sonuç, piksel kaydırma (offset) değeri 
++eklenerek ana görüntü düzlemine yerleştirilir. Bu çalışmalar takvimin birinci iş paketini oluşturmaktadır.
++2. Yapay Zekâ ile Bina Segmentasyonu Bile şeni (Yol Haritası Aşama 2 / İP 2): Her karodaki binalar örnek segmentasyonu 
++(instance segmentation) yöntemiyle tespit edilir. Bu yöntem her binay ı ayrı bir nesne olarak tanır ve piksel maskesini çıkarır 
++(He vd., 2017). Ön denemelerde haz ır çevrimiçi çıkarım modellerinin Türkiye'deki farkl ı çatı dokularında ve bitişik nizam 
+ yapılarda yetersiz kalabildiği gözlemlenmiştir. Bu kısıtı aşmak ve dış API bağımlılığını azaltmak amacıyla projede modüler 
+ bir çıkarım bağdaştırıcısı kurulacaktır. İkinci iş paketi kapsamında, uydu görüntülerinden bina tespiti için açık ağırlıklı bir 
+ YOLOv8-seg modeli kullanılacak; D1 ve T1–T3 ile örtüşmeyen 3 Türkiye penceresinde hazırlanan etiketlerle ince ayar (fine-
+@@ -191,23 +186,23 @@
+ örtüşme (> 0,58) tabanlı Maksimum Olmayan Bastırma (NMS) (Neubeck ve Van Gool, 2006) ile tekilleştirilir. Prototipteki 
+ renk tabanlı klasik çatı kurtarma adımı, "yalnızca yapay zekâ" kolunun model çıktısını temsil etmesi için değerlendirmede 
+ kapatılacaktır. Bu çalışmalar takvimin ikinci iş paketini oluşturmaktadır.
+-3. Vektörel Dönüşüm ve Hibrit Birleştirme Bileşeni (Yol Haritası Aşama 3 / İP 3): Elde edilen piksel maskeleri sınır 
++3. Vektörel Dönü şüm ve Hibrit Birleştirme Bileşeni (Yol Haritası Aşama 3 / İP 3): Elde edilen piksel maskeleri s ınır 
+ kutusu içinde [boylam, enlem] koordinatlarına dönüştürülür. Poligonlar OpenCV ile dik açılı hâle getirilir ve köşe sayıları 
+ Douglas-Peucker algoritmasıyla sadeleştirilir (Douglas ve Peucker, 1973). Bozuk geometriler ise Shapely (make_valid) ile 
+ onarılır. Eğik çekilmiş uydu görüntülerinde bina çatıları OSM taban izlerine göre kayık görünebilir. OSM'nin kendi konum 
+-hatası da bu farka eklenir: Londra ve İngiltere için OSM verisinin Ordnance Survey kayıtlarına ortalama uzaklığı yaklaşık 6 
+-m bulunmuştur (Haklay, 2010). Bu kaymayı ölçmek için OSM ve yapay zekâ maskeleri arasında Hızlı Fourier Dönüşümü 
+-(FFT) tabanlı 2B çapraz korelasyon çalıştırılır ve metre cinsinden kayma vektörü (osm_offset_m) hesaplanır. Kayma 
+-yalnızca teşhis edilmekle kalmaz; OSM ve hibrit yöntemler için bu vektörün uygulandığı bir duyarlılık kolu da ölçülür. 
+-Hibrit birleştirme aşamasında OSM binaları temel katman olarak kabul edilir. Yapay zekâ tespitleri STRtree indeksleme ile 
+-OSM binalarıyla karşılaştırılır. Bir OSM binasıyla küçük poligon alanının en az %30'u oranında örtüşen tespitler mevcut 
+-binaya güven skoru aktarır. Alanının %25'inden azı OSM ile örtüşen (yani OSM'de bulunmayan), yol koridoruyla 
+-çakışmayan ve seçilen güven eşiğini geçen tespitler ise haritaya yeni bina olarak eklenir. Bu iki koşulun dışında kalan 
+-tespitler belirsiz sayılır ve haritaya eklenmez. Yedek vektör karolarından gelen ve birden çok binayı kapsayan 
+-genelleştirilmiş poligonlar kaldırılır. İşlem sonunda geçerli ve kapalı poligon oranı ölçülür (hedef en az %95). Bu 
+-çalışmalar takvimin üçüncü iş paketini oluşturmaktadır.
+-4. Etkileşimli Arayüz, Topolojik Yol Grafı ve Trafik Simülasyonu Bileşeni (Yol Haritası Aşama 4 / İP 4): React ve 
+-deck.gl ile geliştirilen web arayüzünde kullanıcı haritayı inceleyebilir ve düzenleyebilir. Tespit edilen bina ve yollar 
++hatası da bu farka eklenir: Londra ve İngiltere için OSM otoyol verisinin Ordnance Survey kayıtlarına ortalama uzaklığı 
++yaklaşık 6 m bulunmuştur (Haklay, 2010). Bu kaymayı ölçmek için OSM ve yapay zekâ maskeleri arasında Hızlı Fourier 
++Dönüşümü (FFT) tabanlı 2B çapraz korelasyon çalıştırılır ve metre cinsinden kayma vektörü hesaplanır. Kayma yalnızca 
++teşhis edilmekle kalmaz; OSM ve hibrit yöntemler için bu vektörün uygulandığı bir duyarlılık kolu da ölçülür. Hibrit 
++birleştirme aşamasında OSM binaları temel katman olarak kabul edilir. Yapay zekâ tespitleri STRtree indeksleme ile OSM 
++binalarıyla karşılaştırılır. Bir OSM binasıyla küçük poligon alanının en az %30'u oranında örtüşen tespitler mevcut binaya 
++güven skoru aktarır. Alanının %25'inden azı OSM ile örtüşen (yani OSM'de bulunmayan), yol koridoruyla çakışmayan ve 
++seçilen güven eşiğini geçen tespitler ise haritaya yeni bina olarak eklenir. Bu iki koşulun dışında kalan tespitler belirsiz 
++sayılır ve haritaya eklenmez. Yedek vektör karolarından gelen ve birden çok binayı kapsayan genelleştirilmiş poligonlar 
++kaldırılır. İşlem sonunda geçerli ve kapalı poligon oranı ölçülür (hedef en az %95). Bu çalışmalar takvimin üçüncü iş 
++paketini oluşturmaktadır.
++4. Etkile şimli Arayüz, Topolojik Yol Grafı ve Trafik Simülasyonu Bileşeni (Yol Haritası Aşama 4 / İP 4): React ve 
++deck.gl ile geli ştirilen web arayüzünde kullanıcı haritayı inceleyebilir ve düzenleyebilir. Tespit edilen bina ve yollar 
+ silinebilir, köşe noktaları taşınabilir veya haritaya yeni bina ve yol çizilebilir. Yapılan her değişiklik sürüm kontrollü olarak 
+ yerel SQLite veritabanına kaydedilir ve GeoJSON olarak dışa aktarılabilir. Simülasyon başlamadan önce GeoJSON içindeki 
+ LineString yol geometrileri kesişim noktalarından bölünür. OSM düğüm kimliği olan yollar yalnızca ortak düğümden 
+@@ -225,22 +220,22 @@
+ Driver Model - IDM) (Treiber vd., 2000) ile modellenir. Simülasyon ekran kare hızından (FPS) bağımsız olarak sabit fizik 
+ zaman adımıyla (dt = 0,1 s) ilerler. Arayüzün donmaması için tüm fizik hesaplamaları Web Worker arka plan iş 
+ parçacığında yürütülür. Tarayıcının standart rastgele sayı üreteci dışarıdan tohumlanamadığı için deneylerde 
+-deterministik Mulberry32 üreteci (tohumlar: 202601..202610) kullanılır. Bu sayede her koşu birebir tekrarlanabilir. Şehir 
+-içi trafik akışı için IDM parametreleri; arzulanan hız v0 = 13,9 m/s (50 km/sa), güvenli takip süresi T = 1,5 s, minimum 
+-mesafe s0 = 2,0 m, maksimum ivme a = 1,5 m/s2, konforlu yavaşlama b = 2,0 m/s2 ve ivme üssü delta = 4 olarak 
+-sabitlenmiştir. Araçlar Poisson varış süreciyle üç farklı yoğunluk düzeyinde (Düşük: 0,60 araç/s, Orta: 1,20 araç/s, Yüksek: 
+-2,00 araç/s) üretilir. Bu değerler başlangıç değerleridir; serbest akıştan tıkanıklığa geçişi kapsayacak biçimde İP 4'te ön 
+-koşularla sınanıp deneylerden önce dondurulacaktır. Bu düzeyler (en yüksek düzeyde koşu başına yaklaşık 720 araç 
+-üretimi) 500 eşzamanlı araç hedefinden farklıdır; 500 araç hedefi yalnızca İP 5'teki ayrı yük testinde ölçülür. Her 
+-simülasyon koşusu 60 saniye ısınma ve 300 saniye ölçüm olmak üzere toplam 360 saniye sürer. Araçların rotası, ağa 
+-girerken serbest akış kenar seyahat süreleri üzerinden Dijkstra algoritmasıyla (Dijkstra, 1959) belirlenir. Her yön tek şerit 
+-olarak işlenir ve sinyalsiz kavşaklarda düğüm başına en az 2 saniyelik geçiş aralığı uygulanır; sinyalizasyon, şerit 
+-değiştirme ve dinamik yeniden rotalama modellenmez; bu, mikroskobik modeli sade tutmak için bilinçli bir tasarım 
+-sınırıdır. Ölçüm sonunda yolculuğunu tamamlamamış araçlar, tamamlanma oranı ve ağda geçirilen süreyle ayrıca 
+-raporlanır. Model saha verisiyle kalibre edilmediği için sonuçlar mutlak tahmin değil, senaryolar arası göreli karşılaştırma 
+-olarak yorumlanır. Uygulamanın doğruluğu; IDM ivme denklemi, rotalama ve talep üretimi için yazılan birim testleriyle 
+-sınanır. Bu çalışmalar takvimin dördüncü iş paketini oluşturmaktadır.
+-Bağımlı ve Bağımsız Değişkenler: Bina tespiti deneylerinde bağımsız değişkenler haritalama yöntemi (yalnızca OSM, 
++tohumlanabilir Mulberry32 üreteci 10 sabit tohumla kullanılır. Bu sayede her koşu birebir tekrarlanabilir. Şehir içi trafik 
++akışı için IDM parametreleri; arzulanan hız v0 = 13,9 m/s (50 km/sa), güvenli takip süresi T = 1,5 s, minimum mesafe s0 = 
++2,0 m, maksimum ivme a = 1,5 m/s2, konforlu yavaşlama b = 2,0 m/s2 ve ivme üssü delta = 4 olarak sabitlenmiştir. 
++Araçlar Poisson varış süreciyle üç farklı yoğunluk düzeyinde (Düşük: 0,60 araç/s, Orta: 1,20 araç/s, Yüksek: 2,00 araç/s) 
++üretilir. Bu değerler başlangıç değerleridir; serbest akıştan tıkanıklığa geçişi kapsayacak biçimde İP 4'te ön koşularla 
++sınanıp deneylerden önce dondurulacaktır. Bu düzeyler (en yüksek düzeyde koşu başına yaklaşık 720 araç üretimi) 500 
++eşzamanlı araç hedefinden farklıdır; 500 araç hedefi yalnızca İP 5'teki ayrı yük testinde ölçülür. Her simülasyon koşusu 60 
++saniye ısınma ve 300 saniye ölçüm olmak üzere toplam 360 saniye sürer. Araçların rotası, ağa girerken serbest akış kenar 
++seyahat süreleri üzerinden Dijkstra algoritmasıyla (Dijkstra, 1959) belirlenir. Her yön tek şerit olarak işlenir ve sinyalsiz 
++kavşaklarda düğüm başına en az 2 saniyelik geçiş aralığı uygulanır; sinyalizasyon, şerit değiştirme ve dinamik yeniden 
++rotalama modellenmez; bu, mikroskobik modeli sade tutmak için bilinçli bir tasarım sınırıdır. Ölçüm sonunda 
++yolculuğunu tamamlamamış araçlar, tamamlanma oranı ve ağda geçirilen süreyle ayrıca raporlanır. Model saha verisiyle 
++kalibre edilmediği için sonuçlar mutlak tahmin değil, senaryolar arası göreli karşılaştırma olarak yorumlanır. 
++Uygulamanın doğruluğu; IDM ivme denklemi, rotalama ve talep üretimi için yazılan birim testleriyle sınanır. Bu çalışmalar 
++takvimin dördüncü iş paketini oluşturmaktadır.
++Bağımlı ve Bağımsız Değişkenler: Bina tespiti deneylerinde ba ğımsız değişkenler haritalama yöntemi (yalnızca OSM, 
+ yalnızca yapay zekâ, hibrit) ve değerlendirme bölgesidir. Güven eşiği (0,25, 0,40, 0,60) ise doğrulama penceresinde 
+ seçilen kontrol parametresidir. Bağımlı değişkenler IoU, kesinlik (precision), duyarlılık (recall), F1 skoru ve geçerli kapalı 
+ poligon oranıdır. Trafik simülasyonu deneylerinde bağımsız değişkenler yol ağı senaryosu (S0: mevcut ağ, S1: yol 
+@@ -255,66 +250,68 @@
+ (T1), orta yoğunluklu mahalle dokusu (T2) ve yüksek yoğunluklu/bitişik nizam mahalle dokusudur (T3). Elle çizim yükünü 
+ sınırlı tutmak için D1 ve T1–T3, aynı piksel çözünürlüğünde (yaklaşık 0,22 m/piksel) ve her biri yaklaşık 100 bina içeren 
+ küçük pencereler olarak seçilir. Seçilen pencerelerin koordinatları ilk iş paketinde dondurulacaktır. Her pencerede gerçek 
+-bina referansları körleme (blinded) tabanlı işaretleme modülü (ReferenceAnnotator) ile hazırlanır. Bu aşamada OSM ve 
+-model çıktıları gizlenir; binalar yalnızca ham uydu görüntüsü üzerinde yürütücü tarafından elle çizilir. Referansın 
+-tutarlılığını sınamak için her pencerede rastgele seçilen binaların %20'si en az iki hafta sonra, önceki çizim gizlenerek 
+-yeniden çizilir ve iki çizim arasındaki IoU uyumu raporlanır. Yürütücü ön denemelerde OSM ve model çıktılarını gördüğü 
+-için test pencereleri ön deneme pencerelerinden farklı seçilir. Tahmin edilen poligonlar ile referans binalar IoU >= 0,50 
+-eşiğinde (Everingham vd., 2010) Macar algoritmasıyla eşleştirilir. Çatı-zemin kaymasının sonucu belirlemediğini 
+-göstermek için IoU >= 0,30 eşiğinde duyarlılık analizi de raporlanır. Hibrit yöntemin tekli yöntemlere (OSM ve yapay zekâ) 
+-göre F1 farkları, 2.000 tekrarlı eşleştirilmiş bootstrap (Efron, 1979) (örnekleme birimi: referans bina; tohum = 2026) ile 
+-%95 güven aralığında hesaplanır. Trafik deneyi T2 penceresinde yürütülür; 3 senaryo, 3 yoğunluk düzeyi ve 10 tohum 
+-tekrarı ile toplam 90 koşu yapılır. Kapatılacak cadde ağı bölmeyen en çok kullanılan yollar arasından, eklenecek bağlantı 
+-ise ağ üzerinden en dolambaçlı düğüm çiftleri arasından İP 4 başında sabitlenir. Mevcut ağda hibrit yerine yalnızca OSM 
+-haritasıyla 3 yoğunluk x 10 tohum ek 30 koşu yapılarak harita kaynağının etkisi ölçülür. Kat tahmininin etkisini görmek 
+-için mevcut ağda hibrit haritayla, tüm binalarda kat = 1 alınarak 3 yoğunluk x 10 tohum ek 30 koşu daha yapılır. Aynı 
+-tohumlar koşullar arasında eşleştirildiği için analiz tohum rastgele etkili karma modelle yapılır; H2 senaryo x yoğunluk 
+-etkileşim terimiyle sınanır. Normallik sağlanmazsa her tohum için S1-S0 ve S2-S0 farkları hesaplanır; Wilcoxon işaretli sıra 
+-testi (Wilcoxon, 1945) ve yoğunluk düzeyleri boyunca Page eğilim testi kullanılır. Anlamlılık düzeyi 0,05'tir; trafik 
+-deneyindeki çoklu karşılaştırmalarda Bonferroni düzeltmesi uygulanır ve etki büyüklükleri güven aralıklarıyla raporlanır.
++bina referansları körleme (blinded) tabanlı bir işaretleme arayüzüyle hazırlanır. Bu aşamada OSM ve model çıktıları 
++gizlenir; binalar yalnızca ham uydu görüntüsü üzerinde yürütücü tarafından elle çizilir. Referansın tutarlılığını sınamak 
++için her pencerede rastgele seçilen binaların %20'si en az iki hafta sonra, önceki çizim gizlenerek yeniden çizilir ve iki 
++çizim arasındaki IoU uyumu raporlanır. Yürütücü ön denemelerde OSM ve model çıktılarını gördüğü için test pencereleri 
++ön deneme pencerelerinden farklı seçilir. Tahmin edilen poligonlar ile referans binalar IoU >= 0,50 eşiğinde (Everingham 
++vd., 2010) Macar algoritmasıyla (Kuhn, 1955) eşleştirilir. Çatı-zemin kaymasının sonucu belirlemediğini göstermek için IoU 
++>= 0,30 eşiğinde duyarlılık analizi de raporlanır. Hibrit yöntemin tekli yöntemlere (OSM ve yapay zekâ) göre F1 farkları, 
++2.000 tekrarlı eşleştirilmiş bootstrap (Efron, 1979) (örnekleme birimi: referans bina) ile %95 güven aralığında hesaplanır. 
++Pencere başına yaklaşık 100 bina bulunduğundan küçük farklar geniş güven aralıkları verebilir; bu nedenle sonuçlar 
++yalnızca anlamlılıkla değil, farkın büyüklüğü ve güven aralığıyla birlikte yorumlanır. Trafik deneyi T2 penceresinde 
++yürütülür; 3 senaryo, 3 yoğunluk düzeyi ve 10 tohum tekrarı ile toplam 90 koşu yapılır. Kapatılacak cadde ağı bölmeyen 
++en çok kullanılan yollar arasından, eklenecek bağlantı ise ağ üzerinden en dolambaçlı düğüm çiftleri arasından İP 4 
++başında sabitlenir. Mevcut ağda hibrit yerine yalnızca OSM haritasıyla 3 yoğunluk x 10 tohum ek 30 koşu yapılarak harita 
++kaynağının etkisi ölçülür. Kat tahmininin etkisini görmek için mevcut ağda hibrit haritayla, tüm binalarda kat = 1 alınarak 
++3 yoğunluk x 10 tohum ek 30 koşu daha yapılır. Aynı tohumlar koşullar arasında eşleştirildiği için analiz tohum rastgele 
++etkili karma modelle yapılır; H2 senaryo x yoğunluk etkileşim terimiyle sınanır. Normallik sağlanmazsa her tohum için S1-
++S0 ve S2-S0 farkları hesaplanır; Wilcoxon işaretli sıra testi (Wilcoxon, 1945) ve yoğunluk düzeyleri boyunca Page eğilim 
++testi (Page, 1963) kullanılır. Anlamlılık düzeyi 0,05'tir; trafik deneyindeki çoklu karşılaştırmalarda Bonferroni düzeltmesi 
++uygulanır ve etki büyüklükleri güven aralıklarıyla raporlanır.
+ Ön Çalışma ve Fizibilite: Başvuru öncesinde FastAPI sunucusu, hibrit vektörleştirme modülü, SHA-256 arşivleme yapısı, 
+ harita düzenleyici ve referans işaretleme arayüzü prototip olarak geliştirilmiştir. Bu yapı kavram kanıtı düzeyindedir; yerel 
+ model eğitimi, referans veri setinin üretimi, doğruluk ölçümleri, tarayıcı performans iyileştirmeleri ve 90 ana koşuluk 
+ deneyler proje süresinde yapılacaktır. Ardından farklı yapı yoğunluklarına sahip üç örnek test penceresinde ön 
+ denemeler yapılmıştır. Bu denemeler üçüncü taraf bir bulut çıkarım modeliyle yürütülmüştür; planlanan yerel YOLOv8-
+-seg modeli için süreler İP 2'de yeniden ölçülecektir. Örtüşmeli karolarla yapılan bu testlerde düşen karo oranı %0 
+-(failed_tiles = 0) ve geçerli kapalı poligon oranı %100 olarak ölçülmüştür. Uçtan uca analiz yanıt süreleri ise 5,76 ile 10,73 
+-saniye arasında kalmış ve 15 saniye hedefinin altında tamamlanmıştır. Örneğin orta yoğunluklu örnek pencerede 
+-(yakınlaştırma düzeyi 17) analiz 7,52 saniye sürmüştür. Bu pencerede 299 vektör binası (95'i özgün OSM, 204'ü Mapbox 
+-vektör tamamlaması) alınmış ve 0,25 güven eşiğinde 323 yapay zekâ bina adayı üretilmiştir. Hibrit birleştirici bu 
+-katmanda bulunmayan adayları ekleyerek toplam bina sayısını 0,25 eşiğinde 408'e (net +109 bina; 116 ekleme, 7 vektör 
+-poligonu kaldırma), 0,40 eşiğinde 401'e (net +102 bina) ve 0,60 eşiğinde 350'ye (net +51 bina) çıkarmıştır. Prototipte 
+-boşluk doldurma için 0,35 alt sınırı sabit olduğundan 0,25 sonucu bu sınırla elde edilmiştir; İP 3'te seçilen eşik 
+-birleştirmeye doğrudan bağlanacaktır. Referans henüz çizilmediği için bu adayların gerçek bina olup olmadığı ve F1 
+-başarısı ölçülmemiştir; bu sayılar yalnızca çalışabilirlik göstergesidir. Modeller için ilk gösterge olarak aynı penceredeki 95 
+-özgün OSM binasının kaçının bulunduğu 0,25 eşiğinde ölçülmüştür: IoU >= 0,50 ile bulut modeli 55 binayı (%58), ABD 
+-verisiyle eğitilmiş açık ağırlıklı hazır model 31 binayı (%33) bulmuştur; IoU >= 0,30 ile bu sayılar 73 (%77) ve 43'tür (%45). 
+-Bu değerler F1 değildir; OSM eksik olabilir ve çatı-zemin kayması içerir. Yine de hazır modellerin bu pencerede OSM'de 
+-kayıtlı binaların önemli bir bölümünü eşleştiremediğini göstermektedir. Ön denemelerde ayrıca Overpass sunucu zaman 
+-aşımı durumunda yedek vektör katmanına otomatik geçiş (failover) özelliği doğrulanmıştır. Üç pencerenin ikisinde bina 
+-verisinin tamamı bu yedek katmandan, üçüncüsünde ise çoğu Mapbox tamamlamasından gelmiştir; bu nedenle bu 
+-sayılar değerlendirmede kullanılmayacaktır. FFT çapraz korelasyon analizinde çatıların OSM izlerine göre iki pencerede 
+-5,4 m ve 2,7 m kaydığı ölçülmüş, üçüncü pencerede güvenilir bir kayma bulunamamıştır. Bu bulgu, ölçümün OSM'ye 
+-karşı değil elle çizilen bağımsız referansa karşı yapılması gerektiğini göstermiş; ancak çatı üzerine çizilen referansın OSM 
+-taban izlerini dezavantajlı duruma düşürebileceğini de ortaya koymuştur. Bu nedenle kayma düzeltmeli kol ve IoU >= 
+-0,30 duyarlılık analizi tasarıma eklenmiştir. Trafik simülasyonunun ilk sürümü (yol grafı, Dijkstra rotalama, bina ağırlıklı 
+-talep, IDM ve senaryo işlemleri) de kodlanmış ve 18 birim testinden geçmiştir. Bartın'daki iki OSM penceresinde yapılan 
+-yoğunluk taramasında 0,60 araç/s'ye kadar akış büyük ölçüde serbest kalmış (gecikme oranı en çok 1,25), 2 araç/s 
+-düzeyinde gecikme oranı 2,1-2,4'e çıkmıştır. Bu nedenle başlangıç talep düzeyleri 0,60-2,00 araç/s aralığında seçilmiş olup 
+-İP 4'te ön koşularla sınanacaktır. Tarayıcı performansı ve 90 koşuluk deneyler henüz yapılmamıştır.
++seg modeli için süreler İP 2'de yeniden ölçülecektir. Örtüşmeli karolarla yapılan bu testlerde düşen karo oranı %0 ve 
++geçerli kapalı poligon oranı %100 olarak ölçülmüştür. Uçtan uca analiz yanıt süreleri ise 5,76 ile 10,73 saniye arasında 
++kalmış ve 15 saniye hedefinin altında tamamlanmıştır. Örneğin orta yoğunluklu örnek pencerede (yakınlaştırma düzeyi 
++17) analiz 7,52 saniye sürmüştür. Bu pencerede 299 vektör binası (95'i özgün OSM, 204'ü Mapbox vektör tamamlaması) 
++alınmış ve 0,25 güven eşiğinde 323 yapay zekâ bina adayı üretilmiştir. Hibrit birleştirici bu katmanda bulunmayan 
++adayları ekleyerek toplam bina sayısını 0,40 eşiğinde 401'e (net +102 bina) ve 0,60 eşiğinde 350'ye (net +51 bina) 
++çıkarmıştır. Referans henüz çizilmediği için bu adayların gerçek bina olup olmadığı ve F1 başarısı ölçülmemiştir; bu sayılar 
++yalnızca çalışabilirlik göstergesidir. Modeller için ilk gösterge olarak aynı penceredeki 95 özgün OSM binasının kaçının 
++bulunduğu 0,25 eşiğinde ölçülmüştür: IoU >= 0,50 ile bulut modeli 55 binayı (%58), ABD verisiyle eğitilmiş açık ağırlıklı 
++hazır model 31 binayı (%33) bulmuştur; IoU >= 0,30 ile bu sayılar 73 (%77) ve 43'tür (%45). Bu değerler F1 değildir; OSM 
++eksik olabilir ve çatı-zemin kayması içerir. Yine de hazır modellerin bu pencerede OSM'de kayıtlı binaların önemli bir 
++bölümünü eşleştiremediğini göstermektedir. Ön denemelerde ayrıca Overpass sunucu zaman aşımı durumunda yedek 
++vektör katmanına otomatik geçiş (failover) özelliği doğrulanmıştır. Üç pencerenin ikisinde bina verisinin tamamı bu yedek 
++katmandan, üçüncüsünde ise çoğu Mapbox tamamlamasından gelmiştir; bu nedenle bu sayılar değerlendirmede 
++kullanılmayacaktır. FFT çapraz korelasyon analizinde çatıların OSM izlerine göre iki pencerede 5,4 m ve 2,7 m kaydığı 
++ölçülmüş, üçüncü pencerede güvenilir bir kayma bulunamamıştır. Bu bulgu, ölçümün OSM'ye karşı değil elle çizilen 
++bağımsız referansa karşı yapılması gerektiğini göstermiş; ancak çatı üzerine çizilen referansın OSM taban izlerini 
++dezavantajlı duruma düşürebileceğini de ortaya koymuştur. Bu nedenle kayma düzeltmeli kol ve IoU >= 0,30 duyarlılık 
++analizi tasarıma eklenmiştir. Trafik simülasyonunun ilk sürümü (yol grafı, Dijkstra rotalama, bina ağırlıklı talep, IDM ve 
++senaryo işlemleri) de kodlanmış ve 18 birim testinden geçmiştir. Bartın'daki iki OSM penceresinde yapılan yoğunluk 
++taramasında 0,60 araç/s'ye kadar akış büyük ölçüde serbest kalmış (gecikme oranı en çok 1,25), 2 araç/s düzeyinde 
++gecikme oranı 2,1-2,4'e çıkmıştır. Bu nedenle başlangıç talep düzeyleri 0,60-2,00 araç/s aralığında seçilmiş olup İP 4'te ön 
++koşularla sınanacaktır. Tarayıcı performansı ve trafik deneyleri henüz yapılmamıştır.
+ Proje Bitiminde Uygulamanın Sahip Olacağı Temel Özellikler
+-• Üç değerlendirme bölgesinde yalnızca OSM, yalnızca yapay zekâ ve hibrit yöntemlerin kesinlik, duyarlılık, IoU ve F1 
+-skorlarının ölçülmesi. Hibrit yöntemin tekli yöntemlere karşı F1 farklarının %95 eşleştirilmiş bootstrap güven aralıklarıyla 
+-raporlanması.
+-• Tespit edilen ve birleştirilen nesnelerin düzenlenebilir GeoJSON formatında (Butler vd., 2016) sunulması ve sürüm 
++Üç değerlendirme bölgesinde yalnızca OSM, yalnızca yapay zekâ ve hibrit yöntemlerin kesinlik, duyarlılık, IoU ve F1 
++skorlarının ölçülmesi. Hibrit yöntemin tekli yöntemlere karşı F1 farklarının %95 eşleştirilmiş bootstrap güven 
++aralıklarıyla raporlanması.
++•
++Tespit edilen ve birleştirilen nesnelerin düzenlenebilir GeoJSON formatında (Butler vd., 2016) sunulması ve sürüm 
+ kontrollü kaydedilmesi. Geçerli kapalı poligon oranının en az %95 olması.
+-• Mevcut ağ, yol kapatma ve yeni bağlantı yolu açma senaryolarının bina alanı ağırlıklı talep ve sabit zaman adımlı (0,1 s) 
+-IDM simülasyonu ile 90 koşuda test edilmesi. Ayrı yük testinde 500 eşzamanlı araçta en az 30 FPS kare hızı ve bölge 
+-başına en fazla 15 saniye analiz süresinin sağlanması.
+-• 
+-D
+-ış servis bağdaştırıcıları ve yerel model desteği içeren, çevrimdışı tekrarlanabilir ve açık kaynaklı bir web yazılım prototipi 
+-sunulması.
++•
++Mevcut ağ, yol kapatma ve yeni bağlantı yolu açma senaryolarının bina alanı ağırlıklı talep ve sabit zaman adımlı 
++(0,1 s) IDM simülasyonu ile 90 ana koşuda test edilmesi. Ayrı yük testinde 500 eşzamanlı araçta en az 30 FPS kare 
++hızı ve bölge başına en fazla 15 saniye analiz süresinin sağlanması.
++•
++Dış servis bağdaştırıcıları ve yerel model desteği içeren, çevrimdışı tekrarlanabilir ve açık kaynaklı bir web yazılım 
++prototipi sunulması.
++•
+ Geliştirilecek sistemin çalışma yapısı ve bileşenler arası veri akışı Şekil 1'de özetlenmiştir.
+ Şekil 1: Projenin Genel Sistem Mimarisi ve Veri Akışı
+ 3. PROJE YÖNETİMİ
+@@ -335,12 +332,11 @@
+ Elanur Beycan 
+ (Yürütücü) 
+ D1 doğrulama ve T1–T3 değerlendirme mahallelerinde örtüşmeli 
+-karoların %0 kayıpla (failed_tiles = 0) arşivlenmesi. Yerel OSM 
+-önbelleğinin tamamlanması ve koordinat dönüşüm hatasının 1 
+-pikselin (<0,5 m) altında kalması. Dört pencerede körleme 
+-yöntemiyle tam bina referans veri setinin hazırlanması ve %20 
+-tekrar çizimde ortalama IoU >= 0,85 uyumunun sağlanması. 
+-(Katkı: %20)
++karoların %0 kayıpla arşivlenmesi. Yerel OSM önbelleğinin 
++tamamlanması ve koordinat dönüşüm hatasının 1 pikselin (<0,5 
++m) altında kalması. Dört pencerede körleme yöntemiyle tam bina 
++referans veri setinin hazırlanması ve %20 tekrar çizimde 
++ortalama IoU >= 0,85 uyumunun sağlanması. (Katkı: %20)
+ 2 İP 2 (Yol Haritası Aşama 2): 
+ Eğitim Etiketleri, Yerel ve Bulut 
+ Çıkarım Bağdaştırıcıları 
+@@ -358,11 +354,18 @@
+ eşiğin seçilmesi. Üç test bölgesinde (T1–T3) yalnızca yapay 
+ zekâ yöntemine ait IoU, kesinlik, duyarlılık ve F1 metriklerinin 
+ raporlanması. (Katkı: %20)
+-İP 3 (Yol Haritası Aşama 3): 
+-Vektörleştirme, FFT Çatı-Zemin 
+ Piksel maskelerinin GeoJSON poligonlarına dönüştürülmesi ve 
+ karo sınırlarında unary_union ile birleştirilmesi. Geçerli kapalı 
+-2 Elanur Beycan 
++poligon oranının en az %95 olması. Üç test bölgesinde hibrit 
++yöntemin tekli yöntemlere karşı F1 farklarının 2.000 tekrarlı 
++eşleştirilmiş bootstrap (%95 güven aralığı) ile ve 5 F1 puanlık 
++pratik anlamlılık eşiğine göre raporlanması. Kayma düzeltmeli 
++kol ve IoU >= 0,30 duyarlılık analizinin raporlanması. (Katkı: 
++2 İP 3 (Yol Haritası Aşama 3): 
++Vektörleştirme, FFT Çatı-Zemin 
++Kayma Analizi ve Hibrit Veri 
++Birleştirme Doğrulaması
++Elanur Beycan 
+ (Yürütücü)
+ Proje 
+ Süresi 
+@@ -370,13 +373,7 @@
+ Faaliyetler Kim(ler) Tarafından 
+ Gerçekleştirileceği
+ Başarı Ölçütü ve Araştırmanın Başarısına Katkısı
+-Kayma Analizi ve Hibrit Veri 
+-Birleştirme Doğrulaması
+-poligon oranının en az %95 olması. Üç test bölgesinde hibrit 
+-yöntemin tekli yöntemlere karşı F1 farklarının 2.000 tekrarlı 
+-eşleştirilmiş bootstrap (%95 güven aralığı) ile raporlanması 
+-(hedef etki büyüklüğü: 5 F1 puanı). Kayma düzeltmeli kol ve IoU 
+->= 0,30 duyarlılık analizinin raporlanması. (Katkı: %25)
++%25)
+ 3 İP 4 (Yol Haritası Aşama 4): 
+ Etkileşimli Harita Düzenleme, 
+ Topolojik Yol Grafı (Node/Edge) 
+@@ -390,18 +387,19 @@
+ zaman adımlı (0,1 s) Mulberry32 tohumlu IDM simülasyonunun 
+ Web Worker üzerinde tamamlanması. Talep düzeylerinin ön 
+ koşularla dondurulması. (Katkı: %25)
+-2 İP 5 (Yol Haritası Aşama 5): 90 
+-Koşuluk Deney Otomasyonu, 
+-Sistem Optimizasyonu ve 
+-Performans Analizi
++2 İP 5 (Yol Haritası Aşama 5): 
++Trafik Deney Otomasyonu (90 
++Ana + 60 Ek Koşu), Sistem 
++Optimizasyonu ve Performans 
++Analizi
+ Elanur Beycan 
+ (Yürütücü)
+ 90 ana ve 60 ek koşunun otomasyonla tamamlanıp karma model 
+ ve Page eğilim testiyle analiz edilmesi. Üç test bölgesinde analiz 
+-yanıt süresinin ve Float32Array tabanlı 100/300/500 eşzamanlı 
+-araç simülasyonunda kare hızının (FPS) ölçülmesi. Bölge başına 
+-en fazla 15 saniye analiz süresi ve 500 araçta en az 30 FPS 
+-kare hızı hedeflerinin doğrulanması. (Katkı: %10)
++yanıt süresinin ve 100/300/500 eşzamanlı araç simülasyonunda 
++kare hızının (FPS) ölçülmesi. Bölge başına en fazla 15 saniye 
++analiz süresi ve 500 araçta en az 30 FPS kare hızı hedeflerinin 
++doğrulanması. (Katkı: %10)
+ 3.2. Risk Yönetimi
+ En Önemli Riskler Alınacak Tedbirler (B Planı)
+ Dış Servis Kesintisi ve 
+@@ -410,50 +408,46 @@
+ Overpass API sunucularının 
+ erişilemez olması ya da ücretsiz 
+ kullanım kotalarının dolması.
+-Değerlendirme bölgelerine ait görüntüler, model çıktıları ve OSM verileri SHA-256 
+-özetleriyle yerel arşivde (analysis_runs) saklanmaktadır. Böylece tüm deneyler dış 
+-servislerden bağımsız olarak çevrimdışı tekrarlanabilir. Canlı sorgularda görüntü servisi 
+-kota sınırına takılırsa (HTTP 429) arayüz otomatik olarak yedek uydu katmanına geçer; 
+-değerlendirme arşivlenmiş görüntülerle yapıldığı için ölçümler bu kesintiden etkilenmez. 
+-Overpass API zaman aşımında ise yedek sunucular ve vektör karoları devreye girer. 
+-Model çıktıları arşivlendiği için bulut servisi kesintisi deneyleri etkilemez; yerel model 
+-bağdaştırıcısı da alternatif çıkarım yolu sağlar.
++Değerlendirme bölgelerine ait görüntüler, model çıktıları ve OSM verileri SHA-256 özetleriyle 
++yerel arşivde saklanacaktır. Böylece tüm deneyler dış servislerden bağımsız olarak 
++çevrimdışı tekrarlanabilir. Canlı sorgularda görüntü servisi kota sınırına takılırsa (HTTP 429) 
++arayüz otomatik olarak yedek uydu katmanına geçer; değerlendirme arşivlenmiş 
++görüntülerle yapıldığı için ölçümler bu kesintiden etkilenmez. Overpass API zaman aşımında 
++ise yedek sunucular ve vektör karoları devreye girer. Model çıktıları arşivlendiği için bulut 
++servisi kesintisi deneyleri etkilemez; yerel model bağdaştırıcısı da alternatif çıkarım yolu 
++sağlar.
+ Düşük Model Başarısı ve Bölgesel 
+ Doku Farklılıkları: Bina modelinin 
+ gölge, çatı rengi veya bitişik nizam 
+ dokusu nedeniyle bazı bölgelerde 
+ eksik ya da hatalı tespit yapması.
+-Hatalı tespitler alan, en/boy oranı ve birleşik leke (blob) süzgeçleriyle temizlenecektir. 
+-Güven eşiği ise ayrı doğrulama penceresinde (D1) optimize edilecektir. İnce ayarlı 
+-modelin başarısı D1 penceresinde düşük kalırsa (B Planı) açık lisanslı SpaceNet 2 veri 
+-setiyle (Van Etten vd., 2018) ön eğitim denenecek, gerekirse bulut GPU ortamı 
+-kullanılacaktır. Yerel model yine de bulut modeli geçemezse bulut model ana model 
+-olarak korunacaktır. Her durumda üç yöntemin F1 farkları %95 güven aralığıyla şeffaf 
+-biçimde raporlanacaktır.
++Hatalı tespitler alan, en/boy oranı ve birleşik leke (blob) süzgeçleriyle temizlenecektir. Güven 
++eşiği ise ayrı doğrulama penceresinde (D1) optimize edilecektir. İnce ayarlı modelin başarısı 
++D1 penceresinde düşük kalırsa (B Planı) açık lisanslı SpaceNet 2 veri setiyle (Van Etten vd., 
++2018) ön eğitim denenecek, gerekirse bulut GPU ortamı kullanılacaktır. Yerel model yine de 
++bulut modeli geçemezse bulut model ana model olarak korunacaktır. Her durumda üç 
++yöntemin F1 farkları %95 güven aralığıyla şeffaf biçimde raporlanacaktır.
+ Vektörel Çevrim Hataları ve Karo 
+ Sınırı Bölünmeleri: Yapay zekâ 
+-çıktıları vektöre çevrilirken poligonların 
+-bozuk, çakışan veya karo sınırında 
+-kesik çıkması.
+-Hatalı tespitler alan, en/boy oranı ve birleşik leke (blob) süzgeçleriyle temizlenecektir. 
+-Güven eşiği ise ayrı doğrulama penceresinde (D1) optimize edilecektir. İnce ayarlı 
+-modelin başarısı D1 penceresinde düşük kalırsa (B Planı) açık lisanslı SpaceNet 2 veri 
+-setiyle (Van Etten vd., 2018) ön eğitim denenecek, gerekirse bulut GPU ortamı 
+-kullanılacaktır. Yerel model yine de bulut modeli geçemezse bulut model ana model 
+-olarak korunacaktır. Her durumda üç yöntemin F1 farkları %95 güven aralığıyla şeffaf 
+-biçimde raporlanacaktır.
++çıktıları vektöre çevrilirken 
++poligonların bozuk, çakışan veya 
++karo sınırında kesik çıkması.
++Görüntüler 128 piksel örtüşmeli karolarla taranacak ve karo sınırında bölünen parçalar 
++Shapely unary_union ile birleştirilecektir. Geçersiz geometriler make_valid ve buffer(0) ile 
++onarılacaktır. Ayrıca iç içe geçen kopya poligonlar STRtree ile elenecek ve OpenCV ile dik 
++açılı poligon düzenlemesi yapılacaktır. Kullanıcı arayüzünde manuel köşe düzeltme olanağı 
++da yer alacaktır.
+ Simülasyon Performans Kaybı: 
+-Haritadaki eşzamanlı araç sayısı 500'e 
+-çıktığında web arayüzünün 
++Haritadaki eşzamanlı araç sayısı 
++500'e çıktığında web arayüzünün 
+ yavaşlaması veya FPS'nin düşmesi.
+-500 eşzamanlı araç hedefi ayrı yük testinde korunacaktır. Performans kaybını önlemek 
+-için IDM fizik ve Dijkstra rota hesaplamaları sabit 0,1 s zaman adımıyla Web Worker arka 
+-plan iş parçacığına taşınacaktır. Araç konumları Float32Array dizilerinde tutulacak ve 
+-WebGL katmanında (deck.gl) toplu ikili (binary) çizim kullanılacaktır. Buna rağmen hedef 
+-sağlanamazsa (B Planı) ekranda her araç yerine örneklenmiş araçlar çizilecek, fizik 
+-hesabı değiştirilmeyecektir; 90 koşuluk deneyler 500 araç hedefine bağlı olmadığından 
+-sonuçlar etkilenmez.
+-En Önemli Riskler Alınacak Tedbirler (B Planı)
++500 eşzamanlı araç hedefi ayrı yük testinde korunacaktır. Performans kaybını önlemek için 
++IDM fizik ve Dijkstra rota hesaplamaları sabit 0,1 s zaman adımıyla Web Worker arka plan iş 
++parçacığına taşınacaktır. Araç konumları Float32Array dizilerinde tutulacak ve WebGL 
++katmanında (deck.gl) toplu ikili (binary) çizim kullanılacaktır. Buna rağmen hedef 
++sağlanamazsa (B Planı) ekranda her araç yerine örneklenmiş araçlar çizilecek, fizik hesabı 
++değiştirilmeyecektir; trafik deneyleri 500 araç hedefine bağlı olmadığından sonuçlar 
++etkilenmez.
+ Referans İşaretleme Yükü, Konum 
+ Kayması ve Veri Kaybı: Yoğun 
+ mahalle dokusunda el ile 
+@@ -466,17 +460,22 @@
+ sayıları raporlanacaktır. Veri kaybını önlemek için kaynak kod sürüm kontrol sisteminde 
+ tutulacak, SQLite veritabanları ve arşivler ise günlük olarak bulut depolamaya 
+ yedeklenecektir.
++En Önemli Riskler Alınacak Tedbirler (B Planı)
+ Görüntü ve Veri Kullanım Koşulları: 
+ Uydu görüntüsü sağlayıcısının 
+-kullanım koşullarının, ham görüntünün 
+-açık depoda yeniden paylaşılmasını 
+-kısıtlaması.
+-Servislerin kullanım koşulları ilk ayda incelenip belgelenecektir. Açık kod deposunda telifli 
+-ham uydu görüntüleri paylaşılmayacaktır. Depoda yalnızca geliştirilen özgün yazılım kodu, 
+-değerlendirme betikleri, SHA-256 veri manifestleri ve açık lisanslı OSM kesitleri yer 
+-alacaktır. Görüntüden çizilen referans poligonları yalnızca sağlayıcı koşulları izin veriyorsa 
+-paylaşılacak, aksi hâlde ölçüm sonuçları ve yeniden üretim betikleri sunulacaktır. Model 
+-çerçevesinin AGPL-3.0 ve OSM'nin ODbL lisans yükümlülükleri depoda belgelenecektir.
++kullanım koşullarının, ham 
++görüntünün açık depoda yeniden 
++paylaşılmasını veya görüntüden 
++bina çıkarımını kısıtlaması.
++Servislerin kullanım koşulları ilk ayda incelenip belgelenecektir. Koşullar görüntüden bina 
++çıkarımına izin vermezse (B Planı) eğitim ve değerlendirme için açık lisanslı hava görüntüsü 
++kaynağına (OpenAerialMap, t.y.) geçilecek ve pencereler bu kaynağın kapsadığı alanlardan 
++seçilecektir. Açık kod deposunda telifli ham uydu görüntüleri paylaşılmayacaktır. Depoda 
++yalnızca geliştirilen özgün yazılım kodu, değerlendirme betikleri, SHA-256 veri manifestleri 
++ve açık lisanslı OSM kesitleri yer alacaktır. Görüntüden çizilen referans poligonları yalnızca 
++sağlayıcı koşulları izin veriyorsa paylaşılacak, aksi hâlde ölçüm sonuçları ve yeniden üretim 
++betikleri sunulacaktır. Model çerçevesinin AGPL-3.0 ve OSM'nin ODbL lisans yükümlülükleri 
++depoda belgelenecektir.
+ 3.3. Araştırma Olanakları
+ Kuruluşta Bulunan Altyapı/Ekipman Türü, 
+ Modeli 
+@@ -501,11 +500,11 @@
+ Bilimsel/Akademik Çıktılar 
+ (Ulusal/Uluslararası Makale- Kitap 
+ Bölümü- Kitap- Bildiri vb.)
+-Proje sonuçlarının (üç kentsel dokuda yöntemlerin F1 karşılaştırması ve 90 koşuluk trafik 
+-simülasyonu analizleri) ulusal bir bilimsel etkinlikte 1 adet bildiri (poster veya sözlü sunum) 
++Proje sonuçlarının (üç kentsel dokuda yöntemlerin F1 karşılaştırması ve trafik simülasyonu 
++deneylerinin analizleri) ulusal bir bilimsel etkinlikte 1 adet bildiri (poster veya sözlü sunum) 
+ olarak sunulması hedeflenmektedir. Ayrıca geliştirilen yazılımın kaynak kodu, kurulum 
+ rehberi ve değerlendirme betikleri 1 açık kaynak kod deposunda araştırmacıların erişimine 
+-açılacaktır. 
++açılacaktır.
+ Ekonomik/Ticari/Sosyal Çıktılar 
+ (Ürün- Prototip- Patent- Faydalı 
+ Model- Tescil- Görsel/İşitsel Arşiv- 
+@@ -530,7 +529,7 @@
+ Bulunmamaktadır.
+ 6. EKLER
+ EK-1: KAYNAKLAR
+-[1] A/B Street. “A/B Street”. https://a-b-street.github.io/docs/software/abstreet.html, Son erişim tarihi: 5 Kasım 2026.
++[1] A/B Street. “A/B Street”. https://a-b-street.github.io/docs/software/abstreet.html, Son erişim tarihi: 9 Kasım 2026.
+ [2] Akyon, F. C., Altinuc, S. O., Temizel, A. 2022. “Slicing aided hyper inference and fine-tuning for small object detection”, 2022 
+ IEEE International Conference on Image Processing (ICIP), 966-970. https://doi.org/10.1109/ICIP46576.2022.9897990
+ [3] Barrington-Leigh, C., Millard-Ball, A. 2017. “The world’s user-generated road map is more than 80% complete”, PLOS ONE, 
+@@ -547,7 +546,7 @@
+ [8] Douglas, D. H., Peucker, T. K. 1973. “Algorithms for the reduction of the number of points required to represent a digitized 
+ line or its caricature”, Cartographica: The International Journal for Geographic Information and Geovisualization, 10 (2), 112-122. 
+ https://doi.org/10.3138/FM57-6770-U75U-7727
+-[9] Eclipse SUMO. “OSMWebWizard”. https://sumo.dlr.de/docs/Tutorials/OSMWebWizard.html, Son erişim tarihi: 24 Ekim 2026.
++[9] Eclipse SUMO. “OSMWebWizard”. https://sumo.dlr.de/docs/Tutorials/OSMWebWizard.html, Son erişim tarihi: 9 Kasım 2026.
+ [10] Efron, B. 1979. “Bootstrap methods: Another look at the jackknife”, The Annals of Statistics, 7 (1), 1-26. 
+ https://doi.org/10.1214/aos/1176344552
+ [11] Everingham, M., Van Gool, L., Williams, C. K. I., Winn, J., Zisserman, A. 2010. “The Pascal Visual Object Classes (VOC) 
+@@ -561,32 +560,37 @@
+ [15] Herfort, B., Lautenbach, S., Porto de Albuquerque, J., Anderson, J., Zipf, A. 2023. “A spatio-temporal analysis investigating 
+ completeness and inequalities of global urban building data in OpenStreetMap”, Nature Communications, 14, 3985. 
+ https://doi.org/10.1038/s41467-023-39698-6
+-[16] Jocher, G., Qiu, J., Chaurasia, A. “Ultralytics YOLO”. https://github.com/ultralytics/ultralytics, Son erişim tarihi: 4 Kasım 
++[16] Jocher, G., Qiu, J., Chaurasia, A. “Ultralytics YOLO”. https://github.com/ultralytics/ultralytics, Son erişim tarihi: 9 Kasım 
+ 2026.
+-[17] Lopez, P. A., Behrisch, M., Bieker-Walz, L., Erdmann, J., Flötteröd, Y.-P., Hilbrich, R., Lücken, L., Rummel, J., Wagner, P., 
++[17] Kuhn, H. W. 1955. “The Hungarian method for the assignment problem”, Naval Research Logistics Quarterly, 2 (1-2), 83-97. 
++https://doi.org/10.1002/nav.3800020109
++[18] Lopez, P. A., Behrisch, M., Bieker-Walz, L., Erdmann, J., Flötteröd, Y.-P., Hilbrich, R., Lücken, L., Rummel, J., Wagner, P., 
+ Wießner, E. 2018. “Microscopic traffic simulation using SUMO”, 2018 21st International Conference on Intelligent Transportation 
+ Systems (ITSC), 2575-2582. https://doi.org/10.1109/ITSC.2018.8569938
+-[18] Luo, J., Liu, P., Kong, X., Shen, J., Wu, Q., Xu, D. 2025. “Urban digital twins for citizen-centric planning: A systematic review 
++[19] Luo, J., Liu, P., Kong, X., Shen, J., Wu, Q., Xu, D. 2025. “Urban digital twins for citizen-centric planning: A systematic review 
+ of built environment perception and public participation”, International Journal of Applied Earth Observation and Geoinformation, 
+ 143, 104746. https://doi.org/10.1016/j.jag.2025.104746
+-[19] Luo, L., Li, P., Yan, X. 2021. “Deep learning-based building extraction from remote sensing images: A comprehensive 
++[20] Luo, L., Li, P., Yan, X. 2021. “Deep learning-based building extraction from remote sensing images: A comprehensive 
+ review”, Energies, 14 (23), 7982. https://doi.org/10.3390/en14237982
+-[20] Mapbox. “Static Images API”. https://docs.mapbox.com/api/maps/static-images/, Son erişim tarihi: 24 Ekim 2026.
+-[21] Microsoft. “Global ML Building Footprints: Worldwide building footprints derived from satellite imagery”. 
+-https://github.com/microsoft/GlobalMLBuildingFootprints, Son erişim tarihi: 24 Ekim 2026.
+-[22] Neubeck, A., Van Gool, L. 2006. “Efficient non-maximum suppression”, 18th International Conference on Pattern 
++[21] Mapbox. “Static Images API”. https://docs.mapbox.com/api/maps/static-images/, Son erişim tarihi: 9 Kasım 2026.
++[22] Microsoft. “Global ML Building Footprints: Worldwide building footprints derived from satellite imagery”. 
++https://github.com/microsoft/GlobalMLBuildingFootprints, Son erişim tarihi: 9 Kasım 2026.
++[23] Neubeck, A., Van Gool, L. 2006. “Efficient non-maximum suppression”, 18th International Conference on Pattern 
+ Recognition (ICPR’06), 3, 850-855. https://doi.org/10.1109/ICPR.2006.479
+-[23] OpenStreetMap Wiki. “Overpass API”. https://wiki.openstreetmap.org/wiki/Overpass_API, Son erişim tarihi: 24 Ekim 2026.
+-[24] Overture Maps Foundation. “Overview”. https://docs.overturemaps.org/guides/buildings/, Son erişim tarihi: 24 Ekim 2026.
+-[25] Rapid Editor. “Rapid: AI-Assisted Map Editor for OpenStreetMap”. https://rapideditor.org/, Son erişim tarihi: 24 Ekim 2026.
+-[26] Rundel, S., De Amicis, R. 2023. “Leveraging digital twin and game-engine for traffic simulations and visualizations”, 
++[24] OpenAerialMap. “OpenAerialMap”. https://openaerialmap.org/, Son erişim tarihi: 9 Kasım 2026.
++[25] OpenStreetMap Wiki. “Overpass API”. https://wiki.openstreetmap.org/wiki/Overpass_API, Son erişim tarihi: 9 Kasım 2026.
++[26] Overture Maps Foundation. “Overview”. https://docs.overturemaps.org/guides/buildings/, Son erişim tarihi: 9 Kasım 2026.
++[27] Page, E. B. 1963. “Ordered hypotheses for multiple treatments: A significance test for linear ranks”, Journal of the American 
++Statistical Association, 58 (301), 216-230. https://doi.org/10.1080/01621459.1963.10500843
++[28] Rapid Editor. “Rapid: AI-Assisted Map Editor for OpenStreetMap”. https://rapideditor.org/, Son erişim tarihi: 9 Kasım 2026.
++[29] Rundel, S., De Amicis, R. 2023. “Leveraging digital twin and game-engine for traffic simulations and visualizations”, 
+ Frontiers in Virtual Reality, 4, 1048753. https://doi.org/10.3389/frvir.2023.1048753
+-[27] Treiber, M., Hennecke, A., Helbing, D. 2000. “Congested traffic states in empirical observations and microscopic 
++[30] Treiber, M., Hennecke, A., Helbing, D. 2000. “Congested traffic states in empirical observations and microscopic 
+ simulations”, Physical Review E, 62 (2), 1805-1824. https://doi.org/10.1103/PhysRevE.62.1805
+-[28] Van Etten, A., Lindenbaum, D., Bacastow, T. M. 2018. “SpaceNet: A remote sensing dataset and challenge series”, 
++[31] Van Etten, A., Lindenbaum, D., Bacastow, T. M. 2018. “SpaceNet: A remote sensing dataset and challenge series”, 
+ arXiv:1807.01232. https://doi.org/10.48550/arXiv.1807.01232
+-[29] Vargas-Muñoz, J. E., Lobry, S., Falcão, A. X., Tuia, D. 2019. “Correcting rural building annotations in OpenStreetMap using 
++[32] Vargas-Muñoz, J. E., Lobry, S., Falcão, A. X., Tuia, D. 2019. “Correcting rural building annotations in OpenStreetMap using 
+ convolutional neural networks”, ISPRS Journal of Photogrammetry and Remote Sensing, 147, 283-293. 
+ https://doi.org/10.1016/j.isprsjprs.2018.11.010
+-[30] Wilcoxon, F. 1945. “Individual comparisons by ranking methods”, Biometrics Bulletin, 1 (6), 80-83. 
++[33] Wilcoxon, F. 1945. “Individual comparisons by ranking methods”, Biometrics Bulletin, 1 (6), 80-83. 
+ https://doi.org/10.2307/3001968

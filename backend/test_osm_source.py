@@ -55,6 +55,10 @@ class OSMSourceTests(unittest.TestCase):
         fallback, _ = parse_osm({"elements": [feature(2, ring(1, 1, 2, 2)), feature(3, ring(3, 3, 4, 4))]}, BOUNDS)
         result = supplement_buildings(originals, fallback)
         self.assertEqual([f["id"] for f in result], ["osm_way_1", "osm_way_3"])
+        # Yalnız Mapbox eki işaretlenir; özgün OSM geometrisi ve girdi listesi değişmez
+        self.assertEqual(result[0]["properties"]["geometry_source"], "overpass")
+        self.assertEqual(result[1]["properties"]["geometry_source"], "mapbox_vector")
+        self.assertEqual(fallback[1]["properties"]["geometry_source"], "overpass")
 
     def test_partial_overpass_response_is_rejected_and_not_cached(self):
         _CACHE.clear()

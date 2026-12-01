@@ -22,6 +22,11 @@ export function groupOffset(lanes, twoWay, w = LANE_WIDTH_M) {
 const CLASS_WIDTH = { motorway: 14, trunk: 12, primary: 11, secondary: 9.5, tertiary: 8.5, unclassified: 7, residential: 7,
   living_street: 5.5, service: 4.5, track: 3.5 };
 
+// Sınıf genişliği, en az `lanesAcross` şeridi taşıyacak kadar (motorda kavşak çizim yarıçapı için)
+export function classWidth(highway, lanesAcross = 1) {
+  return Math.max(CLASS_WIDTH[String(highway ?? '').replace('_link', '')] ?? 6.5, Math.max(1, lanesAcross) * LANE_WIDTH_M + 0.6);
+}
+
 // Çizilen asfalt genişliği: etiket (ya da Mapbox çizim genişliği) / sınıf genişliği; ama her durumda
 // simülasyondaki toplam şerit sayısını taşıyacak kadar geniş (aksi halde yan şeritteki araç asfaltın dışında kalır).
 export function roadWidth(p) {

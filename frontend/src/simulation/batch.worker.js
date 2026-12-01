@@ -2,6 +2,7 @@
 // böylece 90 koşu sürerken harita ve canlı oynatma donmaz.
 import { buildRoadGraph } from './roadGraph.js';
 import { graphOptions } from './simController.js';
+import { simulationOptions } from './profiles.js';
 import { nodeWeights } from './demand.js';
 import { buildScenarios, runBatch } from './scenarios.js';
 
@@ -11,9 +12,9 @@ self.onmessage = ({ data }) => {
     if (graph.nodes.length < 2 || !graph.edges.length) throw new Error('Sürülebilir yol ağı oluşturulamadı.');
     const demand = nodeWeights(graph, data.buildings, { floorsMode: data.floorsMode ?? 'median' });
     const { weights } = demand;
-    const simOptions = { ...(data.routing ? { routing: data.routing } : {}), ...(data.externalShare != null ? { externalShare: data.externalShare } : {}),
-      ...(data.junctionControl ? { junctionControl: data.junctionControl } : {}) };
-    const all = buildScenarios(graph, weights, { closeWayId: data.closeWayId ?? undefined, externalShare: simOptions.externalShare });
+    const simOptions = simulationOptions(data);
+    const all = buildScenarios(graph, weights, { closeWayId: data.closeWayId ?? undefined, closeAt: data.closeAt ?? undefined, closureRank: data.closureRank ?? 0, connectorRank: data.connectorRank ?? 0,
+      buildings: data.buildings, externalShare: simOptions.externalShare });
     const scenarios = Object.fromEntries((data.scenarios ?? Object.keys(all)).filter(k => all[k]).map(k => [k, all[k]]));
     const total = Object.keys(scenarios).length * Object.keys(data.densities).length * data.seeds.length;
     let done = 0;

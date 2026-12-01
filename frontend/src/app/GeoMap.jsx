@@ -6,7 +6,8 @@ import { GeoJsonLayer, PathLayer, PolygonLayer, ScatterplotLayer } from '@deck.g
 import { WebMercatorViewport } from '@deck.gl/core';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import { useWorkspace } from './WorkspaceContext';
-import { congestionLayer, prepareNetwork, roadLayers, signalLayers, vehicleLayers, vehicleState } from './trafficLayers';
+import { congestionLayer, prepareNetwork, roadLayers, roadLevels, signalLayers, vehicleLayers, vehicleState } from './trafficLayers';
+import { roadLevel } from '../simulation/roadGraph';
 import { ESRI_SATELLITE_STYLE, HAS_MAPBOX, MAPBOX_TOKEN, ROAD_RGB, SOURCE_STYLES } from './constants';
 
 const hex = (h, a = 255) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16), a];
@@ -73,7 +74,9 @@ export default function GeoMap({
   const satellite = variant === 'satellite';
   const traffic = variant === 'traffic';
   // Trafik görünümünde yollar asfalt genişliğinde çizilir; katmanlar yalnız yol verisi değişince yeniden kurulur
-  const trafficRoads = useMemo(() => (traffic && r.length ? roadLayers(r) : null), [traffic, r]);
+  // Alt/üst geçit: katmanlar alttan üste (yol → yoğunluk → araç) sırayla çizilir; üst yol alttaki araçları örter
+  const levels = useMemo(() => (traffic && r.length ? [...new Set([0, ...roadLevels(r)])].sort((x, y) => x - y) : [0]), [traffic, r]);
+  const trafficRoads = useMemo(() => (traffic && r.length ? Object.fromEntries(levels.map(l => [l, roadLayers(r, `traffic${l}`, l)])) : null), [traffic, r, levels]);
   const preparedNetwork = useMemo(() => (traffic ? prepareNetwork(network) : null), [traffic, network]);
 
   // Takip başlarken araca yakınlaş
@@ -107,8 +110,17 @@ export default function GeoMap({
         highlightColor: [255, 255, 255, 60], updateTriggers: { getFillColor: variant, getLineColor: variant },
       }));
     }
-    if (trafficRoads) out.push(...trafficRoads);
-    else if (r.length) {
+    // Araç ve yoğunluk katmanları bir kez kurulur, aşağıda kendi yolunun hemen üstüne yerleştirilir
+    const vehicleByLevel = trafficRoads ? vehicleLayers(vehicles, viewState.zoom, interactive, followId, levels) : null;
+    const pushTraffic = l => {
+      if (preparedNetwork && vehicles && !network?.hideCongestion) out.push(...congestionLayer(preparedNetwork, vehicles, viewState.zoom, l));
+      out.push(...(vehicleByLevel.get(l) ?? []));
+      if (vehicles) out.push(...signalLayers(network, vehicles, viewState.zoom, l));
+    };
+    if (trafficRoads) {
+      for (const l of levels.filter(x => x < 0)) { out.push(...trafficRoads[l]); pushTraffic(l); }
+      out.push(...trafficRoads[0]);
+    } else if (r.length) {
       out.push(new PathLayer({
         id: `${variant}-roads`, data: r, getPath: d => d.geometry.coordinates, getColor: v.road, getWidth: v.roadWidth,
         widthUnits: 'pixels', widthMinPixels: 1.5, capRounded: true, jointRounded: true,
@@ -143,11 +155,19 @@ export default function GeoMap({
         getFillColor: [244, 205, 111, 70], getLineColor: [243, 207, 125], getLineWidth: 3, lineWidthUnits: 'pixels', pickable: false }));
     }
     out.push(...extraLayers);
-    if (preparedNetwork && vehicles && !network?.hideCongestion) out.push(...congestionLayer(preparedNetwork, vehicles, viewState.zoom));
-    out.push(...vehicleLayers(vehicles, viewState.zoom, interactive, followId));
-    if (traffic && vehicles) out.push(...signalLayers(network, vehicles, viewState.zoom));
+    if (trafficRoads) {
+      pushTraffic(0);
+      for (const l of levels.filter(x => x > 0)) {
+        out.push(...trafficRoads[l]);
+        // Kapatılan yol köprüyse işareti köprünün üstünde de görünsün
+        const closed = (highlight?.closure ?? []).filter(d => roadLevel(d.properties) === l);
+        if (closed.length) out.push(new PathLayer({ id: `closure-${l}`, data: closed, getPath: d => d.geometry.coordinates,
+          getColor: [255, 183, 91, 255], getWidth: 6, widthUnits: 'pixels', capRounded: true, jointRounded: true }));
+        pushTraffic(l);
+      }
+    } else out.push(...vehicleLayers(vehicles, viewState.zoom, interactive, followId));
     return out;
-  }, [b, r, variant, v, satellite, area, draft, highlight, selectedId, extraLayers, vehicles, pickable, interactive, trafficRoads, preparedNetwork, network, traffic, followId, viewState.zoom]);
+  }, [b, r, variant, v, satellite, area, draft, highlight, selectedId, extraLayers, vehicles, pickable, interactive, trafficRoads, levels, preparedNetwork, network, traffic, followId, viewState.zoom]);
 
   const handleHover = info => {
     onHover?.(info);

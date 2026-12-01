@@ -1,0 +1,69 @@
+[
+  {
+    "id": "QA-03",
+    "observed": "Building floor edit must mark the transferred snapshot stale",
+    "reproduced": false,
+    "dirty": true,
+    "transferStale": true,
+    "verification": "Current workspace stale flag consumed by Screen05Transfer; obsolete ring-only check removed."
+  },
+  {
+    "id": "QA-01",
+    "observed": "Old simulation transfer survives a new region analysis",
+    "reproduced": false,
+    "activeRegion": "NEW REGION"
+  },
+  {
+    "id": "QA-02",
+    "observed": "Old experiment and evaluation survive new region analysis",
+    "reproduced": false,
+    "runs": 0
+  },
+  {
+    "id": "QA-04",
+    "observed": "Frozen model does not control analysis request",
+    "reproduced": false,
+    "sentProvider": "geoai",
+    "sentConfidence": 0.6
+  },
+  {
+    "id": "QA-05",
+    "observed": "Editing cancels pending AI request and preserves the edit",
+    "reproduced": false,
+    "status": "rejected-defect-hypothesis",
+    "protectionPassed": true,
+    "before": "MUST_SURVIVE_AI",
+    "after": "MUST_SURVIVE_AI",
+    "dirty": true
+  },
+  {
+    "id": "QA-06",
+    "observed": "Crossing road with both endpoints outside selection disappears",
+    "reproduced": false,
+    "expectedPieces": 1,
+    "actualPieces": 1
+  },
+  {
+    "id": "QA-07",
+    "observed": "Zero area collinear polygon is labelled valid by UI checker",
+    "reproduced": false,
+    "issues": [
+      "alan sıfır"
+    ]
+  },
+  {
+    "id": "QA-08",
+    "observed": "Missing mean travel time is treated as zero in paired differences",
+    "reproduced": false,
+    "expectedPairs": 0,
+    "actualPairs": 0,
+    "mean": null
+  },
+  {
+    "id": "QA-22",
+    "observed": "Pydantic validation details become unreadable object-string error",
+    "reproduced": false,
+    "shownError": "latitude: Input should be less than or equal to 85",
+    "renderError": ""
+  }
+]

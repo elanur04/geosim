@@ -10,14 +10,15 @@ import { DEFAULT_EXTERNAL_SHARE } from '../simulation/demand';
 import { useScenarioGeometry } from './Screen06ScenarioStudio';
 import { CONGESTION_CLASSES, SIGNAL_COLORS, SPEED_CLASSES, vehicleState } from '../app/trafficLayers';
 import { JUNCTION_DEFAULTS } from '../simulation/junctions';
+import { PROFILE_LABELS, RESEARCH_PROFILE, applyProfile } from '../simulation/profiles';
 
 const ROUTING_LABELS = {
   dynamic: 'Dinamik · güncel kenar süreleriyle, yolda yeniden rotalama',
   static: 'Statik · serbest akış en kısa yol, ağa girişte bir kez',
 };
 
-function ModelSettingsDialog({ onClose, name, routing }) {
-  const p = IDM_DEFAULTS;
+function ModelSettingsDialog({ onClose, name, routing, profile }) {
+  const p = IDM_DEFAULTS, research = profile === 'research';
   return (
     <Dialog eyebrow="Simülasyon / model" title="Gelişmiş koşu ayarları" subtitle={`${name} · Araştırma protokolündeki başlangıç değerleri`} onClose={onClose}
       footer={<><span>Deneyler başlamadan önce parametreler dondurulur.</span><Button primary onClick={onClose}>Ayarları koru ve dön</Button></>}>
@@ -39,20 +40,29 @@ function ModelSettingsDialog({ onClose, name, routing }) {
             <dt>Talep kaynağı</dt><dd>Bina alanı × kat sayısı</dd>
             <dt>Düğüm çevresi</dt><dd>75 m yarıçap + taban ağırlık</dd>
             <dt>Kat bilgisi yoksa</dt><dd>Mahalle medyanı / tahmin</dd>
+            {research ? <>
+              <dt>Dış yolculuk</dt><dd>Yok · talep yalnız bina ağırlıklarından</dd>
+              <dt>Varış süreci</dt><dd>Poisson</dd>
+              <dt>Rota seçimi</dt><dd>{ROUTING_LABELS.static}</dd>
+              <dt>Şerit sayısı</dt><dd>Her yönde 1</dd>
+              <dt>Kavşak</dt><dd>Sinyalsiz · düğüm başına en az {fmt.dec(RESEARCH_PROFILE.nodeHeadway, 0)} sn aralık</dd>
+              <dt>Birleştirme toleransı</dt><dd>{fmt.dec(RESEARCH_PROFILE.snapToleranceM, 1)} m · yalnız düğüm kimliği olmayan yollar</dd>
+            </> : <>
             <dt>Dış yolculuk payı</dt><dd>%{Math.round(DEFAULT_EXTERNAL_SHARE * 100)} · sınır kapıları yol sınıfı × şeritle ağırlıklı</dd>
             <dt>Varış süreci</dt><dd>Poisson</dd>
             <dt>Rota seçimi</dt><dd>{ROUTING_LABELS[routing] ?? routing}</dd>
             <dt>Yeniden rotalama</dt><dd>{ROUTING_DEFAULTS.rerouteInterval} sn'de bir · algı farkı ±%{Math.round(ROUTING_DEFAULTS.perceptionNoise * 100)}</dd>
             <dt>Kenar süresi tahmini</dt><dd>Gözlenen hız · ~{ROUTING_DEFAULTS.adaptWindow} sn hareketli ortalama</dd>
             <dt>Şerit sayısı</dt><dd>OSM lanes etiketi; yoksa SUMO netconvert tür varsayılanı (otoyol/ana arter/birincil 2, diğerleri 1)</dd>
-            <dt>Sinyal</dt><dd>OSM ışığı ya da SUMO tahmini (gelen şerit hızları ≥ {JUNCTION_DEFAULTS.tlsGuessThresholdKmh} km/sa) · {JUNCTION_DEFAULTS.cycle} sn döngü, {JUNCTION_DEFAULTS.yellow} sn sarı, {JUNCTION_DEFAULTS.allRed} sn tüm-kırmızı</dd>
+            <dt>Sinyal</dt><dd>Yalnız OSM'de işaretli ışıklar · süreler varsayım: {JUNCTION_DEFAULTS.cycle} sn döngü, {JUNCTION_DEFAULTS.yellow} sn sarı, {JUNCTION_DEFAULTS.allRed} sn tüm-kırmızı</dd>
             <dt>Sinyalsiz kavşak</dt><dd>Ana yol önceliği; eş sınıfta sağdan gelen; sola dönen karşıdan gelene yol verir</dd>
             <dt>Yol verme</dt><dd>Kritik boşluk {fmt.dec(JUNCTION_DEFAULTS.criticalGap, 1)} sn · ardışık geçiş {fmt.dec(JUNCTION_DEFAULTS.followUp, 1)} sn</dd>
+            </>}
           </dl>
         </section>
       </div>
       <div className="gs-protocol"><span>Fizik adımı<b>{fmt.dec(DT, 1)} sn</b></span><span>Rastgelelik<b>Mulberry32</b></span><span>Tekrar<b>{SEEDS.length} sabit tohum</b></span></div>
-      <Note>Araç yola girerken en boş şeridi seçer, yol boyunca şerit değiştirmez. Sinyaller sabit sürelidir (uyarlamalı değil); dönüş şeritleri ve dönüş hızı modellenmez. Alan sınırında kesilen yollar dış giriş/çıkış kapısı sayılır.</Note>
+      <Note>{research ? 'Önerideki sade model: sinyalizasyon, şerit değiştirme ve dinamik yeniden rotalama yoktur.' : <>Araç yola girerken en boş şeridi seçer, yol boyunca şerit değiştirmez. Sinyaller sabit sürelidir (uyarlamalı değil); dönüş şeritleri ve dönüş hızı modellenmez. Alan sınırında kesilen yollar dış giriş/çıkış kapısı sayılır.</>}</Note>
     </Dialog>
   );
 }
@@ -78,7 +88,7 @@ export default function Screen07TrafficSim() {
     setFollowId(ids[Math.random() < 0.5 ? pick : Math.floor(Math.random() * ids.length)]);
   };
   const { closure, connector } = useScenarioGeometry();
-  const live = sim.live, report = sim.report, s = sim.settings;
+  const live = sim.live, report = sim.report, s = applyProfile(sim.settings), research = s.profile === 'research';
   const name = ws.transfer ? `${ws.transfer.regionName} / ${ws.transfer.id}` : `${ws.regionName} · tüm alan`;
 
   if (ws.simRoads.length < 2) {
@@ -113,18 +123,18 @@ export default function Screen07TrafficSim() {
       <div className="gs-cols sim">
         <div>
           <div className="gs-mapframe sim">
-            <GeoMap variant="traffic" buildings={ws.simBuildings} roads={ws.simRoads} highlight={highlight} pickable={false}
+            <GeoMap variant="traffic" area={ws.transfer?.marginM ? ws.transfer.ring : undefined} buildings={ws.simBuildings} roads={ws.simRoads} highlight={highlight} pickable={false}
               vehicles={['playing', 'paused'].includes(sim.status) || t > 0 ? sim.frame : null} network={sim.network ? (showCongestion ? sim.network : { ...sim.network, hideCongestion: true }) : null}
               followId={followId} onFollowEnd={endFollow} onClick={info => { if (info.object?.vid != null) setFollowId(info.object.vid); }}
               fitBounds={ws.transfer?.bounds ?? boundsOfFeatures(ws.simRoads)}>
               <div className="gs-mapoverlay">
                 <Pill tone={inWarmup ? 'amber' : undefined}>{inWarmup ? 'Isınma' : finished ? 'Tamamlandı' : 'Ölçüm'} · {fmt.clock(t)} / {fmt.clock(total)}</Pill>
-                <span>{ws.transfer ? `${ws.transfer.id} sınırı` : 'Tüm alan'} · {s.scenario}</span>
+                <span>{ws.transfer ? `${ws.transfer.id} sınırı${ws.transfer.marginM ? ` + ${ws.transfer.marginM} m bağlantı yolu` : ''}` : 'Tüm alan'} · {s.scenario}</span>
                 <button type="button" className="gs-linkbtn" style={{ marginLeft: 8, fontSize: 11, color: '#cfe7ec' }} onClick={() => setShowCongestion(v => !v)}>{showCongestion ? 'Yoğunluk: Açık' : 'Yoğunluk: Kapalı'}</button>
                 <button type="button" className="gs-linkbtn" style={{ marginLeft: 8, fontSize: 11, color: '#cfe7ec' }} onClick={() => setShowLegend(v => !v)}>{showLegend ? 'Lejantı gizle' : 'Lejant'}</button>
               </div>
               {showLegend && <div className="gs-densitylegend vehicles">
-                <b>Yol trafiği</b>
+                <b>Yolda (dur çizgisinden geriye)</b>
                 {CONGESTION_CLASSES.map(c => <span key={c.label}><i style={{ background: `rgb(${c.rgb.join(',')})` }} />{c.label}</span>)}
                 <b>Araç hızı</b>
                 {SPEED_CLASSES.map(c => <span key={c.label}><i style={{ background: `rgb(${c.rgb.join(',')})` }} />{c.label}</span>)}
@@ -133,6 +143,10 @@ export default function Screen07TrafficSim() {
                   <span><i style={{ background: `rgb(${SIGNAL_COLORS[2].join(',')})`, borderRadius: '50%' }} />Yeşil</span>
                   <span><i style={{ background: `rgb(${SIGNAL_COLORS[1].join(',')})`, borderRadius: '50%' }} />Sarı</span>
                   <span><i style={{ background: `rgb(${SIGNAL_COLORS[0].join(',')})`, borderRadius: '50%' }} />Kırmızı</span>
+                </>}
+                {sim.network?.levels?.some(l => l > 0) && <>
+                  <b>Üst geçit</b>
+                  <span><i style={{ background: 'rgb(58,72,79)', outline: '1.5px solid rgb(176,194,200)' }} />Açık kenarlı, gölgeli yol: köprü (alttaki araç görünmez)</span>
                 </>}
                 <small>Kırmızı stop lambası: duran araç · Takip için araca tıklayın</small>
               </div>}
@@ -166,9 +180,15 @@ export default function Screen07TrafficSim() {
         </div>
         <div>
           <Panel title="Koşu ayarları">
+            <Field label="Model profili">
+              <select className="gs-input" value={s.profile} onChange={e => sim.configure({ profile: e.target.value })}>
+                {Object.entries(PROFILE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </Field>
+            {research && <Note>Ana deneyin modeli: rota, şerit ve kavşak ayarları kilitli.</Note>}
             <Field label="Araç yoğunluğu">
               <select className="gs-input" value={s.rate} onChange={e => sim.configure({ rate: Number(e.target.value) })}>
-                {Object.entries(STUDY_DENSITIES).map(([k, v]) => <option key={k} value={v}>{DENSITY_LABELS[k]} · λ = {fmt.dec(v, 2)} araç/sn</option>)}
+                {Object.entries(STUDY_DENSITIES).map(([k, v]) => <option key={k} value={v}>{DENSITY_LABELS[k]} · λ = {fmt.dec(v, 3)} araç/sn</option>)}
                 {!densityKey && <option value={s.rate}>Özel · λ = {fmt.dec(s.rate, 2)}</option>}
               </select>
             </Field>
@@ -183,17 +203,17 @@ export default function Screen07TrafficSim() {
               </select>
             </Field>
             <Field label="Rota seçimi">
-              <select className="gs-input" value={s.routing} onChange={e => sim.configure({ routing: e.target.value })}>
+              <select className="gs-input" disabled={research} value={s.routing} onChange={e => sim.configure({ routing: e.target.value })}>
                 <option value="dynamic">Dinamik · yolda yeniden rotalama</option><option value="static">Statik · en kısa yol (eski model)</option>
               </select>
             </Field>
             <Field label="Şerit modeli">
-              <select className="gs-input" value={s.laneMode} onChange={e => sim.configure({ laneMode: e.target.value })}>
+              <select className="gs-input" disabled={research} value={s.laneMode} onChange={e => sim.configure({ laneMode: e.target.value })}>
                 <option value="osm">Çok şerit · OSM etiketi / sınıf varsayımı</option><option value="single">Her yönde tek şerit (eski model)</option>
               </select>
             </Field>
             <Field label="Kavşak modeli">
-              <select className="gs-input" value={s.junctionControl} onChange={e => sim.configure({ junctionControl: e.target.value })}>
+              <select className="gs-input" disabled={research} value={s.junctionControl} onChange={e => sim.configure({ junctionControl: e.target.value })}>
                 <option value="rules">Sinyal + öncelik kuralları</option><option value="simple">Basit geçiş kapısı (eski model)</option>
               </select>
             </Field>
@@ -222,7 +242,7 @@ export default function Screen07TrafficSim() {
           </Panel>
         </div>
       </div>
-      {dialog && <ModelSettingsDialog name={name} routing={s.routing} onClose={() => setDialog(false)} />}
+      {dialog && <ModelSettingsDialog name={name} routing={s.routing} profile={s.profile} onClose={() => setDialog(false)} />}
     </>
   );
 }

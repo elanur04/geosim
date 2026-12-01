@@ -40,7 +40,8 @@ export default function Screen09Experiments() {
   const savePlan = () => downloadFile('deney-plani.json', JSON.stringify({
     created_at: new Date().toISOString(), window: windowName, inputs, area: ws.transfer ? { id: ws.transfer.id, region: ws.transfer.regionName, revision: ws.transfer.revision, ring: ws.transfer.ring } : null,
     scenarios: SCEN, densities: STUDY_DENSITIES, seeds: SEEDS, warmup_s: WARMUP_S, measure_s: MEASURE_S,
-    closure_way: ws.sim.settings.closeWayId ?? 'otomatik (en çok kullanılan, ağı bölmeyen yol)',
+    closure_way: ws.sim.settings.closeWayId ?? `otomatik öneri ${(ws.sim.settings.closureRank ?? 0) + 1}. aday (ana arter olmayan, ağı bölmeyen, en çok kullanılan sokak parçası)`,
+    connector_choice: `otomatik öneri ${(ws.sim.settings.connectorRank ?? 0) + 1}. aday (binadan geçmeyen, yolu kesmeyen kısayol)`,
     arms: { main: 90, osm_only_S0: 30, floors_one_S0: 30 },
   }, null, 2), 'application/json');
 
@@ -57,7 +58,7 @@ export default function Screen09Experiments() {
           <Panel title="Ana deney matrisi" action={running ? <Pill tone="amber">Çalışıyor · {batch.done}/{batch.total}</Pill> : batch.status === 'done' ? <Pill>Tamamlandı</Pill> : null}>
             <div className="gs-matrix">
               <span />
-              {DENS.map(d => <b key={d}>{DENSITY_LABELS[d]} · {fmt.dec(STUDY_DENSITIES[d], 2)}</b>)}
+              {DENS.map(d => <b key={d}>{DENSITY_LABELS[d]} · {fmt.dec(STUDY_DENSITIES[d], 3)}</b>)}
               {SCEN.map(s => (
                 <React.Fragment key={s}>
                   <b>{s} {SCENARIO_LABELS[s]}</b>
@@ -108,7 +109,7 @@ export default function Screen09Experiments() {
           </Field>
           <Detail label="Süre / koşu">{WARMUP_S} + {MEASURE_S} sn</Detail>
           <Detail label="Sabit tohum sayısı">{SEEDS.length}</Detail>
-          <Detail label="Talep düzeyleri">{Object.values(STUDY_DENSITIES).map(v => fmt.dec(v, 2)).join(' / ')}</Detail>
+          <Detail label="Talep düzeyleri">{Object.values(STUDY_DENSITIES).map(v => fmt.dec(v, 3)).join(' / ')}</Detail>
           <Detail label="S1 / S2 geometrisi">Deney öncesi sabitlenir</Detail>
           {!scientific && <Note tone="warning">{ws.scientificIssues?.[0] ?? 'Bilimsel deney için özgün OSM ve tam arşiv gerekli.'} Keşifsel koşu için "Keşifsel · pencere dışı" seçebilirsiniz.</Note>}
           <div className="gs-buttonrow">

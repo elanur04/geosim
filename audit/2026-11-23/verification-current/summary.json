@@ -1,0 +1,29 @@
+{
+  "checked_at_utc": "2026-11-23T16:49:21.168226+00:00",
+  "not_reproduced": [
+    "QA-01",
+    "QA-02",
+    "QA-03",
+    "QA-04",
+    "QA-06",
+    "QA-07",
+    "QA-08",
+    "QA-09",
+    "QA-22"
+  ],
+  "still_reproduced": [
+    "QA-10",
+    "QA-11"
+  ],
+  "not_rechecked_finding_count": 15,
+  "full_suite_rerun": false,
+  "real_browser_acceptance": "not completed",
+  "source_hashes": {
+    "frontend/src/app/useGeoWorkspace.js": "8900169c388fd1f2bf1474e6244c2be1f2cca1896dd2a2c002866eb04df760e1",
+    "frontend/src/app/geometry.js": "0ce8008204d8741e9e337b11e32835b17aad060bd88b132df9a4632435b75076",
+    "frontend/src/app/batchStats.js": "94181e51cae1f43f98c8da13bd79c49092b8c0d71607adebb133efaa3e1656cd",
+    "frontend/src/screens/Screen05Transfer.jsx": "a6cd1262a0655f76001d0ec4a0eae8d089311ea749cc03de00911bac36616356",
+    "frontend/src/screens/Screen11Model.jsx": "db201576a80a4ac54f4af2a4c90a3804b76bd488b3d4461ff4640532f1d84e39",
+    "frontend/src/screens/Screen12Accuracy.jsx": "032b49bdeec66d67eed8916baa336d833e33f4aa7dc0c848ac5d58404d95cbc6"
+  }
+}

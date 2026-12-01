@@ -9,8 +9,12 @@
 //      · araç ağa girerken ve yolda `rerouteInterval` saniyede bir güncel tahminlerle rotasını yeniden hesaplar.
 //    routing: 'static' önceki davranıştır (serbest akış süresiyle bir kez Dijkstra); karşılaştırma için korunur.
 //  - Şeritler: her yönlü kenarın `edge.lanes` paralel şeridi vardır, her şerit ayrı bir araç kuyruğudur.
-//    Araç kenara girerken en çok boş yeri olan şeridi seçer; kenar boyunca şerit değiştirmez (dönüş şeridi
-//    ve şerit değiştirme modeli yok). Şerit düşümünde (2 → 1) araçlar boşluk buldukça birleşir.
+//    Araç kenara girerken, kenarın sonundaki hareketine izin veren şeritler arasından en çok boş yeri olanı
+//    seçer (laneChoice: 'turn', varsayılan): kavşakta sağa dönüş en sağ, sola / geri dönüş en sol şeritten,
+//    düz gidiş her şeritten; düz yolu olmayan kavşakta şeritler sağ ve sol dönüş arasında bölünür. OSM
+//    turn:lanes etiketi kullanılmaz (bu kural varsayımdır). laneChoice: 'free' eski davranıştır (her araç en boş
+//    şeridi seçer). Kenar boyunca şerit değiştirme yoktur; yanlış şeritteki araç yeniden rotalamada şeridine
+//    uymayan rotayı almaz. Şerit düşümünde (2 → 1) araçlar boşluk buldukça birleşir.
 //  - Araç takibi IDM ile; önde araç yoksa rota boyunca en fazla 150 m / 6 kenar ileriye bakılır.
 //  - Kavşak (en az 3 farklı komşusu olan düğüm), junctionControl: 'rules' (varsayılan, junctions.js):
 //      · sinyalli kavşak: kırmızı/sarıda dur çizgisi engeldir (sarıda güvenle duramayan geçer); yeşilde
@@ -21,7 +25,9 @@
 //        kavşak alanını kısa süre meşgul eder.
 //    junctionControl: 'simple' eski modeldir (düğüm başına şerit kapısı, `nodeHeadway` aralık; sınıfı yüksek
 //    olan önce geçer, kural yok). Yolun bölündüğü ara düğümlerde (≤ 2 komşu) hiçbir denetim yoktur.
-//    Dönüş hızı modeli yok.
+//  - Dönüş hızı (turnSpeeds, varsayılan açık; araştırma profilinde kapalı): kavşakta sağa/sola dönen ve geri
+//    dönen araç, dönüş noktasına kendi dönüş hızıyla (TURN_SPEEDS) varacak şekilde önceden yavaşlar
+//    (IDM ivmesi, sabit yavaşlamalı yaklaşma sınırıyla kesilir; bkz. _turnLimit).
 //  Kaynak/hedef ve varış zamanları iki ayrı Mulberry32 akışından gelir; böylece senaryolar aynı
 //  talep dizisiyle karşılaştırılır (ortak rastgele sayılar).
 import { IDM_DEFAULTS, idmAcceleration } from './idm.js';
@@ -29,11 +35,14 @@ import { mulberry32, deriveSeed, exponential } from './rng.js';
 import { makeOdSampler, DEFAULT_EXTERNAL_SHARE } from './demand.js';
 import { shortestRoute } from './routing.js';
 import { makeProjection, pointAlong } from './geo.js';
-import { laneOffset, groupOffset, LANE_WIDTH_M } from '../app/laneGeometry.js';
-import { JUNCTION_DEFAULTS, classifyJunctions, signalState, relation, turnOf, endHeading, startHeading } from './junctions.js';
+import { laneOffset, groupOffset, classWidth, LANE_WIDTH_M } from '../app/laneGeometry.js';
+import { JUNCTION_DEFAULTS, classifyJunctions, signalState, relation, turnOf, angleDiff, endHeading, startHeading } from './junctions.js';
 
 export const DT = 0.1;
-export const DENSITIES = Object.freeze({ low: 0.15, medium: 0.35, high: 0.6 }); // araç/s (başlangıç değerleri)
+// Araç/sn; arayüz, deney, komut satırı ve varsayılanlar için tek kaynak. T2 (Ataköy) S0 ön koşusuyla, senaryo
+// sonuçlarına bakılmadan önceden yazılan kuralla donduruldu (30 Kas 2026): düşük = gecikme oranı ≤ 1,15 olan en
+// yüksek hız; yüksek = kilitlenmesiz ve ortalama tamamlanma ≥ %60 olan en yüksek hız; orta = ikisinin ortası.
+export const DENSITIES = Object.freeze({ low: 0.25, medium: 0.825, high: 1.4 });
 const LOOKAHEAD_M = 150, LOOKAHEAD_EDGES = 6, ENTRY_MIN_GAP = 1.0, GRIDLOCK_SECONDS = 60;
 // Dinamik rota varsayılanları. Kenar süresi tahmini 1 sn'de bir güncellenir; α = 1 / ADAPT_WINDOW_S
 // (yaklaşık son 30 sn'nin ağırlıklı ortalaması). Duran araçlar sonsuz süre üretmesin diye gözlenen hız
@@ -54,9 +63,33 @@ function hash01(a, b, c) {
   h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h = Math.imul(h ^ (h >>> 12), 0x297a2d39); h ^= h >>> 15;
   return (h >>> 0) / 4294967296;
 }
-// Çizimde araçlar kavşak merkezine kadar sürülmez: kenarın iki ucundan bu kadar metre içeride gösterilir
-// (dik yollardan gelip kavşakta bekleyen araçlar aynı noktada üst üste binmesin). Yalnız görselleştirme.
-const DRAW_INSET_M = 4.0, DRAW_INSET_SHARE = 0.2;
+// Kavşak çizimi (yalnız görselleştirme; model ve ölçümler etkilenmez):
+//  - Araç kavşak merkezine kadar sürülmez; dur çizgisi merkezden "kavşaktaki en geniş yolun yarısı + 0,5 m"
+//    geridedir (3,5–10 m). Yolun yalnız bölündüğü / büküldüğü ara düğümlerde bu pay 1,5 m'dir.
+//  - Kavşağın içi bir dönüş eğrisiyle (kübik Bézier, dairesel yay yaklaşımı) geçilir: araç önceki kenarın dur
+//    çizgisinden yeni kenarın başına eğri boyunca gider; şerit kayması eğri boyunca yumuşakça değişir.
+const JUNCTION_INSET_MIN = 3.5, JUNCTION_INSET_MAX = 10, BEND_INSET_M = 1.5, DRAW_INSET_SHARE = 0.3, CURVE_SAMPLES = 12;
+// Dönüş hızları (m/sn): sağa ≈ 16, sola ≈ 22, geri dönüş ≈ 9 km/sa. Kentsel kavşaklarda gözlenen tipik
+// dönüş hızları aralığında seçilmiş varsayımdır (sola dönüş yarıçapı daha büyük olduğundan daha hızlı).
+export const TURN_SPEEDS = Object.freeze({ right: 4.5, left: 6.0, uturn: 2.5 });
+const TURN_BRAKE_START = 0.5; // × konforlu yavaşlama (b)
+// Şerit seçiminde sondaki aracın kaç saniye sonraki konumuna bakılır (dönüşe göre şerit açıkken)
+const LANE_LOOK_S = 5;
+// Şeridin başındaki araç kenar sonuna bu kadar yakın ve duruyorsa şerit tıkalı sayılır (m)
+const BLOCKED_HEAD_M = 10;
+
+// Kübik Bézier noktası ve türevi (p: dört kontrol noktası, u ∈ [0, 1])
+function bezier(p, u) {
+  const v = 1 - u, a = v * v * v, b = 3 * v * v * u, c = 3 * v * u * u, d = u * u * u;
+  return [a * p[0][0] + b * p[1][0] + c * p[2][0] + d * p[3][0], a * p[0][1] + b * p[1][1] + c * p[2][1] + d * p[3][1]];
+}
+function bezierTangent(p, u) {
+  const v = 1 - u, a = 3 * v * v, b = 6 * v * u, c = 3 * u * u;
+  return [a * (p[1][0] - p[0][0]) + b * (p[2][0] - p[1][0]) + c * (p[3][0] - p[2][0]),
+    a * (p[1][1] - p[0][1]) + b * (p[2][1] - p[1][1]) + c * (p[3][1] - p[2][1])];
+}
+// Kuyruk boyaması eşikleri (m/sn): araç rengindeki sınıflarla aynı (≈ 7 ve 22 km/sa)
+export const QUEUE_SPEED = 2, SLOW_SPEED = 6;
 
 export class Simulation {
   constructor(graph, weights, options = {}) {
@@ -84,17 +117,23 @@ export class Simulation {
     for (const k of Object.keys(JUNCTION_DEFAULTS)) if (options[k] !== undefined) this.junctionCfg[k] = options[k];
     if (options.junctionControl !== undefined) this.junctionCfg.control = options.junctionControl;
     this.rules = this.junctionCfg.control === 'rules';
-    if (this.rules) {
-      this.jx = classifyJunctions(graph, this.junctionCfg);
-      this.laneFreeAt = graph.edges.map((e) => new Float64Array(Math.max(1, e.lanes | 0)));
+    this.turnSpeeds = options.turnSpeeds ?? true;
+    this.laneChoice = options.laneChoice ?? 'turn';
+    this.laneTables = new Array(graph.edges.length); // kenar başına hareket → izinli şerit maskesi (ilk kullanımda)
+    // Kavşak düğümü: en az 3 farklı komşu (ara düğüm: yol yalnız bölünür / bükülür)
+    this.junctionNode = graph.nodes.map((_, i) =>
+      new Set([...graph.out[i].map((ei) => graph.edges[ei].to), ...graph.inc[i].map((ei) => graph.edges[ei].from)]).size >= 3);
+    if (this.rules || this.turnSpeeds || this.laneChoice === 'turn') {
       this.inHeading = Float64Array.from(graph.edges, endHeading);
       this.outHeading = Float64Array.from(graph.edges, startHeading);
     }
+    if (this.rules) {
+      this.jx = classifyJunctions(graph, this.junctionCfg);
+      this.laneFreeAt = graph.edges.map((e) => new Float64Array(Math.max(1, e.lanes | 0)));
+    }
     // Basit model: düğüm -> şerit kapısı başına serbest kalma zamanı; ara düğümlerde ve kurallı modelde null
     this.gates = graph.nodes.map((_, i) => {
-      if (this.rules) return null;
-      const neighbours = new Set([...graph.out[i].map((ei) => graph.edges[ei].to), ...graph.inc[i].map((ei) => graph.edges[ei].from)]);
-      if (neighbours.size <= 2) return null;
+      if (this.rules || !this.junctionNode[i]) return null;
       return new Float64Array(Math.max(1, ...graph.inc[i].map((ei) => graph.edges[ei].lanes | 0)));
     });
     // Çizim: kenarın karşı yönü (aynı yol, ters uçlar) varsa çift yönlü; şeritler sağ yarıda, yoksa ortalı
@@ -106,6 +145,13 @@ export class Simulation {
       completed: 0, sumTravel: 0, sumFree: 0, sumDistance: 0, sumQueue: 0, queued: 0,
       speedSum: 0, vehicleTicks: 0, stoppedTicks: 0, delayRatioSum: 0, reroutes: 0, external: 0, through: 0, hardStops: 0 };
     this.stoppedStreak = 0;
+    // Kenar akışı (isteğe bağlı): ölçüm penceresinde kenara giren araç sayısı; yol kapatmanın trafiği nereye
+    // kaydırdığını göstermek için. Modeli ve diğer ölçümleri etkilemez.
+    this.edgeFlow = options.trackFlows ? new Float64Array(graph.edges.length) : null;
+  }
+
+  _countFlow(ei, now) {
+    if (this.edgeFlow && now > this.warmup && now <= this.warmup + this.measure + 1e-9) this.edgeFlow[ei]++;
   }
 
   get vehicleCount() { let n = 0; for (const qs of this.queues) for (const q of qs) n += q.length; return n; }
@@ -173,35 +219,101 @@ export class Simulation {
     if (!r || !r.edges.length) return;
     const old = veh.route.slice(veh.routeIdx + 1);
     if (old.length === r.edges.length && old.every((ei, i) => ei === r.edges[i])) return;
+    // Araç girdiği şeritten yeni rotanın ilk hareketini yapamıyorsa (ör. sağ şeritte, yeni rota sola) eski rota kalır
+    if (r.edges[0] !== old[0] && !((this._laneMask(cur, r.edges[0]) >> veh.lane) & 1)) return;
     veh.route.length = veh.routeIdx + 1; veh.route.push(...r.edges);
     this.stats.reroutes++;
   }
 
-  // Kenara girecek araç için en uygun şerit: kuyruğun sonundaki aracı en ileride olan (boş şerit en iyisi).
-  // Eşitlikte küçük indeks (sağ şerit) seçilir; sonuç deterministiktir.
-  _bestLane(ei) {
-    const qs = this.queues[ei];
-    let lane = 0, tail = null;
+  // ── Dönüşe göre şerit ───────────────────────────────────────────────────────────────────
+
+  // ei'den nextEi'ye geçişin hareket sınıfı: geri dönüş her düğümde; sağ/sol yalnız kavşakta (ara düğümde düz)
+  _turnClass(ei, nextEi) {
+    const t = turnOf(this.inHeading[ei], this.outHeading[nextEi]);
+    return t === 'uturn' || this.junctionNode[this.graph.edges[ei].to] ? t : 'straight';
+  }
+
+  // Kenarın şerit tablosu: { right, straight, left, uturn } → izinli şeritlerin bit maskesi (şerit 0 en sağ) ve
+  // kavşaktaki mevcut hareketler (çizim okları için)
+  _laneTable(ei) {
+    if (this.laneTables[ei]) return this.laneTables[ei];
+    const k = this.queues[ei].length, all = (1 << k) - 1, leftmost = 1 << (k - 1), g = this.graph;
+    const moves = new Set();
+    if (this.junctionNode[g.edges[ei].to]) for (const o of g.out[g.edges[ei].to]) { const t = this._turnClass(ei, o); if (t !== 'uturn') moves.add(t); }
+    let table = { right: all, straight: all, left: all, uturn: all };
+    if (k > 1 && moves.size) {
+      if (moves.has('straight')) table = { right: 1, straight: all, left: leftmost, uturn: leftmost };
+      else if (moves.has('left') && moves.has('right')) {
+        // Düz yol yok (T kavşağın gövdesi): sağ yarı sağa, sol yarı sola; tek sayıda şeritte ortadaki ikisine de
+        const half = Math.ceil(k / 2), right = (1 << half) - 1, left = all & ~((1 << Math.floor(k / 2)) - 1);
+        table = { right, straight: all, left, uturn: leftmost };
+      } else table = { right: all, straight: all, left: all, uturn: leftmost };
+    }
+    this.laneTables[ei] = { ...table, moves };
+    return this.laneTables[ei];
+  }
+
+  // ei'den nextEi'ye gidecek aracın girebileceği şeritler (bit maskesi); serbest seçimde ya da tek şeritte hepsi
+  _laneMask(ei, nextEi) {
+    const k = this.queues[ei].length, all = (1 << k) - 1;
+    if (k <= 1 || this.laneChoice !== 'turn' || nextEi === undefined) return all;
+    return this._laneTable(ei)[this._turnClass(ei, nextEi)] & all || all;
+  }
+
+  // Kenara girecek araç için en uygun şerit: izinli şeritlerden kuyruğun sonundaki aracı en ileride olan (boş
+  // şerit en iyisi). Dönüşe göre şerit açıkken sürücü şeridin akıp akmadığına da bakar: sondaki aracın birkaç
+  // saniye sonraki konumu esas alınır ve başındaki araç dur çizgisinde bekliyorsa (ör. karşı akışa yol veren sola
+  // dönen) şerit tıkalı sayılır. Kırmızı ışıkta bütün şeritler aynı ölçüde tıkalıdır. Eşitlikte küçük indeks (sağ
+  // şerit) seçilir; sonuç deterministiktir.
+  _bestLane(ei, mask = -1) {
+    const qs = this.queues[ei], turn = this.laneChoice === 'turn', len = this.graph.edges[ei].length;
+    let lane = -1, tail = null, best = -Infinity;
     for (let l = 0; l < qs.length; l++) {
+      if (!((mask >> l) & 1)) continue;
       const q = qs[l], last = q.length ? q[q.length - 1] : null;
       if (!last) return { lane: l, tail: null };
-      if (!tail || last.pos > tail.pos) { lane = l; tail = last; }
+      let score = last.pos;
+      if (turn) {
+        score += last.v * LANE_LOOK_S;
+        if (q[0].v < 0.5 && q[0].pos > len - BLOCKED_HEAD_M) score -= len;
+      }
+      if (!tail || score > best) { lane = l; tail = last; best = score; }
     }
-    return { lane, tail };
+    return lane < 0 ? this._bestLane(ei) : { lane, tail }; // maske boşsa (olmamalı) tüm şeritler
   }
 
   // Rotanın idx. kenarının başından, rota boyunca ilk aracın arka tamponuna olan net mesafe, o aracın hızı ve
-  // idx. kenarda girilecek şerit. Her kenarda aracın gireceği (en boş) şerit esas alınır.
+  // idx. kenarda girilecek şerit. Her kenarda aracın o kenarın sonundaki hareketine izinli (en boş) şeridi esas alınır.
   // Kısa kenarlarda öndeki araç bir sonraki kenarda olabilir; yalnız aynı kenara bakmak araçları üst üste bindirir.
   _clearAhead(route, idx) {
     let dist = 0, entryLane = 0;
     for (let j = idx, n = 0; j < route.length && n < LOOKAHEAD_EDGES && dist < LOOKAHEAD_M; j++, n++) {
-      const { lane, tail } = this._bestLane(route[j]);
+      const { lane, tail } = this._bestLane(route[j], this._laneMask(route[j], route[j + 1]));
       if (j === idx) entryLane = lane;
       if (tail) return { gap: dist + tail.pos - this.idm.length, speed: tail.v, lane: entryLane };
       dist += this.graph.edges[route[j]].length;
     }
     return { gap: Infinity, speed: Infinity, lane: entryLane };
+  }
+
+  // inEi'den outEi'ye geçişte dönüş hızı (m/sn); dönüş yoksa Infinity. Geri dönüş her düğümde, sağa/sola dönüş
+  // yalnız kavşakta (ara düğümdeki bükülme yolun kendi geometrisidir).
+  _turnSpeed(inEi, outEi) {
+    const turn = turnOf(this.inHeading[inEi], this.outHeading[outEi]);
+    if (turn === 'uturn') return TURN_SPEEDS.uturn;
+    return turn !== 'straight' && this.junctionNode[this.graph.edges[inEi].to] ? TURN_SPEEDS[turn] : Infinity;
+  }
+
+  // Kuyruk başındaki aracın dönüş için ivme sınırı (m/sn², negatif) ya da Infinity. Sürücü, düğüme dönüş hızıyla
+  // varmak için gereken yavaşlama konforlu yavaşlamanın yarısına ulaşınca frenlemeye başlar ve sabit yavaşlamayla
+  // düğüme tam dönüş hızında varır (v² = vt² + 2·a·d). Geç fark edilen dönüşte (kısa kenar) en fazla 2·b frenlenir.
+  _turnLimit(veh, edge) {
+    const nextIdx = veh.routeIdx + 1;
+    if (nextIdx >= veh.route.length) return Infinity;
+    const vt = this._turnSpeed(edge.index, veh.route[nextIdx]);
+    if (veh.v <= vt) return Infinity;
+    const need = (veh.v * veh.v - vt * vt) / (2 * Math.max(edge.length - veh.pos, 0.5));
+    return need >= TURN_BRAKE_START * this.idm.b ? -Math.min(need, 2 * this.idm.b) : Infinity;
   }
 
   // Aracın kenar sonundaki kavşak kapısı (ara düğümde null)
@@ -327,10 +439,10 @@ export class Simulation {
       if (ctl.type !== 'signal') continue;
       ctl.approaches.forEach((A, k) => {
         // Işık, yaklaşımın şerit grubunun sağ kenarının hemen dışında (dur çizgisi hizasında)
-        const e = this.graph.edges[A.edge], a = Math.min(4, e.length * 0.2), k2 = this.queues[A.edge].length;
+        const e = this.graph.edges[A.edge], a = this._drawGeom().aE[A.edge], k2 = this.queues[A.edge].length;
         const pt = pointAlong(e.pts, e.cum, e.length - a);
         const side = (this.twoWay[A.edge] ? k2 * LANE_WIDTH_M : k2 * LANE_WIDTH_M / 2) + 0.8;
-        heads.push({ control: ctl.id, approach: k, x: pt.x + Math.sin(pt.heading) * side, y: pt.y - Math.cos(pt.heading) * side });
+        heads.push({ control: ctl.id, approach: k, level: e.level ?? 0, x: pt.x + Math.sin(pt.heading) * side, y: pt.y - Math.cos(pt.heading) * side });
       });
     }
     return heads;
@@ -354,6 +466,7 @@ export class Simulation {
       // İlk yeniden rotalama zamanı araç kimliğine göre kaydırılır; tüm araçlar aynı adımda hesap yapmasın.
       if (this.dynamic) veh.nextReroute = now + this.routingCfg.rerouteInterval * (0.5 + hash01(this.seed, veh.id, -1));
       this.queues[veh.route[0]][ahead.lane].push(veh);
+      this._countFlow(veh.route[0], now);
       if (now >= this.warmup && now < this.warmup + this.measure) { this.stats.sumQueue += now - veh.created; this.stats.queued++; }
       this.stats.entered++;
     }
@@ -405,7 +518,9 @@ export class Simulation {
       for (const queue of this.queues[ei]) {
         for (let k = 0; k < queue.length; k++) {
           const veh = queue[k], { gap, speed } = this._leader(veh, k, queue, edge);
-          acc.set(veh.id, idmAcceleration(veh.v, edge.speed, gap, speed, p));
+          let a = idmAcceleration(veh.v, edge.speed, gap, speed, p);
+          if (k === 0 && this.turnSpeeds) a = Math.min(a, this._turnLimit(veh, edge));
+          acc.set(veh.id, a);
         }
       }
     }
@@ -442,9 +557,10 @@ export class Simulation {
       const open = control && ahead.gap - overflow >= ENTRY_MIN_GAP;
       if (open) {
         const fromLane = veh.lane, fromIdx = veh.routeIdx;
-        queue.shift(); veh.traveled += edge.length; veh.routeIdx++; veh.edge = nextEi; veh.lane = ahead.lane;
+        queue.shift(); veh.traveled += edge.length; veh.routeIdx++; veh.edge = nextEi; veh.fromLane = fromLane; veh.lane = ahead.lane;
         veh.pos = Math.min(overflow, g.edges[nextEi].length);
         veh.waitSince = null; this.queues[nextEi][ahead.lane].push(veh);
+        this._countFlow(nextEi, now);
         if (gate) gate.gate[gate.slot] = now + this.nodeHeadway;
         if (this.rules) this._afterCross(veh, edge, fromLane, fromIdx, now);
       } else {
@@ -483,6 +599,10 @@ export class Simulation {
 
   summary() {
     const s = this.stats;
+    // Ölçüm sonunda yolculuğu bitmemiş araçlar (öneri: tamamlanma oranı ve ağda geçen süreyle ayrıca raporlanır)
+    let unfinished = 0, unfinishedTime = 0;
+    for (const qs of this.queues) for (const q of qs) for (const veh of q) { unfinished++; unfinishedTime += this.t - veh.entered; }
+    const demand = s.arrivals - s.unroutable;
     return {
       seed: this.seed, rate: this.rate, warmup: this.warmup, measure: this.measure,
       arrivals: s.arrivals, unroutable: s.unroutable, entered: s.entered,
@@ -495,6 +615,7 @@ export class Simulation {
       tripMeanSpeedMs: s.sumTravel ? s.sumDistance / s.sumTravel : null,
       stoppedShare: s.vehicleTicks ? s.stoppedTicks / s.vehicleTicks : null,
       meanQueueDelayS: s.queued ? s.sumQueue / s.queued : 0,
+      completionRate: demand ? s.completedAll / demand : null, meanUnfinishedInNetworkS: unfinished ? unfinishedTime / unfinished : null,
       backlogAtEnd: this.backlog.length, inNetworkAtEnd: this.vehicleCount,
       overlapEvents: s.overlaps, gridlock: s.gridlock, hardStops: s.hardStops, junctionControl: this.junctionCfg.control,
       routing: this.routingCfg.routing, reroutes: s.reroutes,
@@ -502,19 +623,93 @@ export class Simulation {
     };
   }
 
+  // ── Çizim (model durumu ve ölçümler bundan etkilenmez) ─────────────────────────────────────
+
+  // Düğüm çizim payları: kenarın başında (aS) ve sonunda (aE) kavşak / bükülme için ayrılan metre. İlk çağrıda kurulur.
+  _drawGeom() {
+    if (this._dg) return this._dg;
+    const g = this.graph;
+    const r = g.nodes.map((_, i) => {
+      if (!this.junctionNode[i]) return BEND_INSET_M;
+      let w = 0;
+      for (const ei of [...g.out[i], ...g.inc[i]]) {
+        const e = g.edges[ei];
+        w = Math.max(w, classWidth(e.highway, Math.max(1, e.lanes | 0) * (this.twoWay[ei] ? 2 : 1)));
+      }
+      return Math.min(JUNCTION_INSET_MAX, Math.max(JUNCTION_INSET_MIN, w / 2 + 0.5));
+    });
+    const aS = Float64Array.from(g.edges, (e) => Math.min(r[e.from], e.length * DRAW_INSET_SHARE));
+    const aE = Float64Array.from(g.edges, (e) => Math.min(r[e.to], e.length * DRAW_INSET_SHARE));
+    this._dg = { aS, aE, curves: new Map() };
+    return this._dg;
+  }
+
+  // Önceki kenarın (pi, şerit fl) dur çizgisinden kenarın (ei, şerit l) başına dönüş eğrisi. Eğri yol orta
+  // çizgisindedir, şerit kayması o0 → o3 arasında değişir. Geri dönüşte iki uç aynı çizgide olduğundan kayma
+  // eğriye gömülür (baked): uçlar şeridin kendisidir, araç karşı şeride yay çizerek geçer.
+  _curve(pi, fl, ei, l) {
+    const dg = this._drawGeom(), key = `${pi}:${fl}:${ei}:${l}`;
+    let c = dg.curves.get(key);
+    if (c) return c;
+    const g = this.graph, P = g.edges[pi], E = g.edges[ei];
+    const a = pointAlong(P.pts, P.cum, P.length - dg.aE[pi]), b = pointAlong(E.pts, E.cum, dg.aS[ei]);
+    const o0 = laneOffset(fl, this.queues[pi].length, this.twoWay[pi]), o3 = laneOffset(l, this.queues[ei].length, this.twoWay[ei]);
+    const turn = Math.abs(angleDiff(a.heading, b.heading)) * Math.PI / 180, baked = turn > 150 * Math.PI / 180;
+    const p0 = baked ? [a.x + Math.sin(a.heading) * o0, a.y - Math.cos(a.heading) * o0] : [a.x, a.y];
+    const p3 = baked ? [b.x + Math.sin(b.heading) * o3, b.y - Math.cos(b.heading) * o3] : [b.x, b.y];
+    // Dairesel yayın kübik Bézier tutamacı: (4/3)·tan(θ/4)·R, kiriş 2R·sin(θ/2) → tutamaç / kiriş oranı
+    const chord = Math.hypot(p3[0] - p0[0], p3[1] - p0[1]);
+    const ratio = turn < 1e-3 ? 1 / 3 : (4 / 3) * Math.tan(turn / 4) / (2 * Math.sin(turn / 2));
+    const d = Math.max(chord * ratio, baked ? 1 : 0);
+    const p1 = [p0[0] + Math.cos(a.heading) * d, p0[1] + Math.sin(a.heading) * d];
+    const p2 = [p3[0] - Math.cos(b.heading) * d, p3[1] - Math.sin(b.heading) * d];
+    const pts = [p0, p1, p2, p3], cum = [0];
+    let prev = p0;
+    for (let k = 1; k <= CURVE_SAMPLES; k++) {
+      const q = bezier(pts, k / CURVE_SAMPLES);
+      cum.push(cum[k - 1] + Math.hypot(q[0] - prev[0], q[1] - prev[1])); prev = q;
+    }
+    c = { pts, cum, length: cum[CURVE_SAMPLES], o0, o3, baked, h0: a.heading, h3: b.heading };
+    dg.curves.set(key, c);
+    return c;
+  }
+
+  // Aracın çizim noktası (ön tampon, orta çizgi), yönü ve şerit kayması. Kenarın çizilen yolu: (önceki kenardan
+  // geliyorsa) dönüş eğrisi + kenarın [aS, L − aE] iç kısmı; aracın kenardaki konumu bu yola orantılı yayılır.
+  // Bekleyen araç (konum = L) dur çizgisinde (L − aE) görünür.
+  _drawPoint(veh, ei, l) {
+    const dg = this._drawGeom(), e = this.graph.edges[ei], aS = dg.aS[ei], inner = Math.max(0, e.length - aS - dg.aE[ei]);
+    const s = Math.min(Math.max(veh.pos, 0), e.length) / e.length, off = laneOffset(l, this.queues[ei].length, this.twoWay[ei]);
+    const pi = veh.routeIdx > 0 ? veh.route?.[veh.routeIdx - 1] : undefined;
+    if (pi !== undefined && this.graph.edges[pi]?.to === e.from) {
+      const c = this._curve(pi, veh.fromLane ?? 0, ei, l), D = s * (c.length + inner);
+      if (D < c.length) {
+        let k = 1;
+        while (k < CURVE_SAMPLES && c.cum[k] < D) k++;
+        const u = (k - 1 + (D - c.cum[k - 1]) / (c.cum[k] - c.cum[k - 1] || 1)) / CURVE_SAMPLES;
+        const [x, y] = bezier(c.pts, u), [dx, dy] = bezierTangent(c.pts, u);
+        const heading = Math.hypot(dx, dy) > 1e-9 ? Math.atan2(dy, dx) : (u < 0.5 ? c.h0 : c.h3);
+        const o = c.o0 + (c.o3 - c.o0) * u * u * (3 - 2 * u);
+        // Gömülü kaymada çizim katmanının ekleyeceği kayma geri alınır (yakın görünümde nokta tam eğri üstünde)
+        return c.baked ? { x: x - Math.sin(heading) * o, y: y + Math.cos(heading) * o, heading, off: o } : { x, y, heading, off: o };
+      }
+      const pt = pointAlong(e.pts, e.cum, aS + D - c.length);
+      return { x: pt.x, y: pt.y, heading: pt.heading, off };
+    }
+    const pt = pointAlong(e.pts, e.cum, aS + s * inner);
+    return { x: pt.x, y: pt.y, heading: pt.heading, off };
+  }
+
   // Çizim için araç durumu: [x, y, yön(rad), hız] — x,y aracın ön tamponu, graf orijinine göre metre ofseti.
-  // Konum kenarın [a, L − a] aralığına sıkıştırılır (a = DRAW_INSET); bekleyen araçlar kavşak merkezinde değil
-  // dur çizgisinde görünür. Konum yol orta çizgisindedir; şeridin yanal kayması lateralOffsets() ile ayrı verilir.
-  // Model durumu ve ölçümler bundan etkilenmez.
+  // Konum yol orta çizgisindedir; şeridin yanal kayması lateralOffsets() ile ayrı verilir (bkz. _drawPoint).
   positions(target) {
     const n = this.vehicleCount, data = target && target.length >= n * 4 ? target : new Float32Array(n * 4);
     let i = 0;
     for (let ei = 0; ei < this.queues.length; ei++) {
-      const e = this.graph.edges[ei], a = Math.min(DRAW_INSET_M, e.length * DRAW_INSET_SHARE), k = (e.length - 2 * a) / e.length;
       const qs = this.queues[ei];
       for (let l = 0; l < qs.length; l++) {
         for (const veh of qs[l]) {
-          const pt = pointAlong(e.pts, e.cum, a + Math.min(veh.pos, e.length) * k);
+          const pt = this._drawPoint(veh, ei, l);
           data[i++] = pt.x; data[i++] = pt.y; data[i++] = pt.heading; data[i++] = veh.v;
         }
       }
@@ -522,19 +717,91 @@ export class Simulation {
     return { count: n, data };
   }
 
-  // positions() ile aynı sırada, araçların orta çizgiye göre sağa yanal kayması (m; tek yönlüde ortalı, çift yönlüde sağ yarı)
+  // positions() ile aynı sırada, araçların orta çizgiye göre sağa yanal kayması (m; tek yönlüde ortalı, çift yönlüde
+  // sağ yarı; dönüş eğrisinde iki şerit arasında geçiş)
   lateralOffsets(target) {
     const n = this.vehicleCount, out = target && target.length >= n ? target : new Float32Array(n);
     let i = 0;
     for (let ei = 0; ei < this.queues.length; ei++) {
       const qs = this.queues[ei];
-      for (let l = 0; l < qs.length; l++) { const off = laneOffset(l, qs.length, this.twoWay[ei]); for (let j = 0; j < qs[l].length; j++) out[i++] = off; }
+      for (let l = 0; l < qs.length; l++) for (const veh of qs[l]) out[i++] = this._drawPoint(veh, ei, l).off;
     }
+    return out;
+  }
+
+  // Dur çizgileri: kavşağa giren ve yol vermesi / ışıkta durması gereken yaklaşımlar (kurallı modelde öncelikli
+  // ana yol çizgisizdir; basit modelde her kavşak girişi kapılıdır). Çizgi şerit grubunu dik keser.
+  // Her biri: x, y (orta çizgide), nx, ny (sağ normal), o1..o2 (yanal kayma aralığı, m), level.
+  stopLines() {
+    const g = this.graph, dg = this._drawGeom(), out = [];
+    g.edges.forEach((e, ei) => {
+      if (!this.junctionNode[e.to]) return;
+      if (this.rules) {
+        const ec = this.jx.edgeControl[ei];
+        if (!ec || ec === 'internal' || (ec.control.type !== 'signal' && !ec.control.approaches[ec.approach].yields)) return;
+      }
+      const k = this.queues[ei].length, pt = pointAlong(e.pts, e.cum, Math.min(e.length, e.length - dg.aE[ei] + 0.6));
+      const [o1, o2] = this.twoWay[ei] ? [0.15, k * LANE_WIDTH_M] : [-k * LANE_WIDTH_M / 2, k * LANE_WIDTH_M / 2];
+      out.push({ x: pt.x, y: pt.y, nx: Math.sin(pt.heading), ny: -Math.cos(pt.heading), o1, o2, level: e.level ?? 0 });
+    });
+    return out;
+  }
+
+  // Şerit okları: kavşağa giren çok şeritli yaklaşımlarda her şeridin izinli hareketleri (dönüşe göre şerit açıkken).
+  // Her biri: x, y (orta çizgide, dur çizgisinin ~7 m gerisinde), heading, off (şerit kayması), moves, level.
+  laneArrows() {
+    if (this.laneChoice !== 'turn') return [];
+    const g = this.graph, dg = this._drawGeom(), out = [];
+    g.edges.forEach((e, ei) => {
+      const k = this.queues[ei].length;
+      if (k < 2 || !this.junctionNode[e.to] || e.length < 25) return;
+      const table = this._laneTable(ei);
+      if (!table.moves.size) return;
+      const pt = pointAlong(e.pts, e.cum, Math.max(0, e.length - dg.aE[ei] - 7));
+      for (let l = 0; l < k; l++) {
+        const moves = ['left', 'straight', 'right'].filter((m) => table.moves.has(m) && ((table[m] >> l) & 1));
+        if (moves.length) out.push({ x: pt.x, y: pt.y, heading: pt.heading, off: laneOffset(l, k, this.twoWay[ei]), moves, level: e.level ?? 0 });
+      }
+    });
     return out;
   }
 
   // Kenar başına şerit grubunun ortası (yoğunluk boyaması için)
   edgeOffsets() { return this.graph.edges.map((e, ei) => groupOffset(this.queues[ei].length, this.twoWay[ei])); }
+
+  // Kuyruk boyaması: kenar başına [kuyruk başı, kuyruk sonu, yavaş başı, yavaş sonu] (çizim mesafesi, kenar başından m).
+  // Kuyruk: öndeki araçtan geriye kesintisiz duran/sürünen (< QUEUE_SPEED) araçlar; yavaş: < SLOW_SPEED.
+  // Şeritlerden en uzunu alınır. Kuyruk yoksa baş = son. Koordinatlar positions() ile aynı ölçekte (iç pay dahil).
+  queueExtents(target) {
+    const edges = this.graph.edges, out = target && target.length >= edges.length * 4 ? target : new Float32Array(edges.length * 4);
+    const len = this.idm.length, dg = this._drawGeom();
+    for (let ei = 0; ei < edges.length; ei++) {
+      const e = edges[ei], a = dg.aS[ei], b = dg.aE[ei], k = Math.max(0, e.length - a - b) / e.length;
+      const draw = (pos) => a + Math.min(Math.max(pos, 0), e.length) * k;
+      let qs = Infinity, qe = -Infinity, ss = Infinity, se = -Infinity;
+      for (const q of this.queues[ei]) {
+        let i = 0;
+        // Kuyruk ve yavaş bölge baştaki araçtan başlar; arada hızlı araç varsa orada biter
+        while (i < q.length && q[i].v < QUEUE_SPEED) i++;
+        if (i) { qs = Math.min(qs, draw(q[i - 1].pos - len)); qe = Math.max(qe, draw(q[0].pos)); }
+        let j = 0;
+        while (j < q.length && q[j].v < SLOW_SPEED) j++;
+        if (j) { ss = Math.min(ss, draw(q[j - 1].pos - len)); se = Math.max(se, draw(q[0].pos)); }
+      }
+      const end = e.length - b;
+      out.set(Number.isFinite(qs) ? [qs, qe] : [end, end], ei * 4);
+      out.set(Number.isFinite(ss) ? [ss, se] : [end, end], ei * 4 + 2);
+    }
+    return out;
+  }
+
+  // positions() ile aynı sırada aracın bulunduğu yolun çizim katmanı (köprü / zemin / alt geçit)
+  vehicleLevels() {
+    const out = new Int8Array(this.vehicleCount);
+    let i = 0;
+    this.queues.forEach((qs, ei) => { const level = this.graph.edges[ei].level ?? 0; for (const q of qs) for (let j = 0; j < q.length; j++) out[i++] = level; });
+    return out;
+  }
 
   // positions() ile aynı sırada araç kimlikleri (arayüzde aracı takip etmek için)
   vehicleIds() {
