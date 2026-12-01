@@ -1,5 +1,10 @@
 # GeoSim — Kentsel Dijital İkiz ve Trafik Simülasyonu
 
+> **EN:** GeoSim builds an editable digital twin of any selected urban area by merging
+> OpenStreetMap buildings and roads with AI-based building detection on Mapbox satellite
+> imagery, then runs a microscopic traffic simulation (IDM + Dijkstra) on top of it in the
+> browser. Stack: Python, FastAPI, OpenCV, Shapely, React, Vite, deck.gl, Mapbox GL.
+
 GeoSim, seçilen bir bölgenin bina ve yol ağını çıkarıp harita üzerinde düzenlenebilir
 bir dijital ikiz oluşturan ve bu ağ üzerinde mikroskobik trafik simülasyonu çalıştıran
 bir web uygulamasıdır.
@@ -14,11 +19,37 @@ bir web uygulamasıdır.
   kat sayısına göre talep üretimi. Üç senaryo karşılaştırılır: S0 mevcut ağ,
   S1 yol kapatma, S2 yeni bağlantı yolu. Simülasyon tarayıcıda Web Worker içinde çalışır.
 
+## Teknik odak
+
+- **Backend:** FastAPI uç noktaları, dış servis entegrasyonu, GeoJSON dönüşümü ve SQLite ile sürümlü kayıt.
+- **Algoritmalar:** Yol grafı, Dijkstra rotalama, IDM araç takibi ve ortak rastgele tohumlarla senaryo karşılaştırması.
+- **Frontend:** React, deck.gl katmanları, düzenleme/geri alma akışı ve Web Worker içinde simülasyon.
+- **Doğrulama:** Backend birim testleri; frontend simülasyon, koordinat ve düzenleme testleri. GitHub Actions bu testlerle lint ve production build kontrollerini çalıştırır.
+
+```mermaid
+flowchart LR
+    A[React + deck.gl] --> B[FastAPI]
+    B --> C[OSM / Mapbox]
+    B --> D[Roboflow]
+    B --> E[(SQLite)]
+    A --> F[Web Worker: graf + rota + IDM]
+```
+
 ## Gereksinimler
 
 - **Python 3.11+** — <https://www.python.org/downloads/> (kurulumda *Add Python to PATH* seçilmeli; Python 3.12 önerilir)
 - **Node.js 22.12+** — <https://nodejs.org/> (Node.js 24 de kullanılabilir)
 - İnternet bağlantısı (uydu görüntüsü, OSM ve yapay zekâ servisi için)
+
+İlk kurulumda örnek yapılandırmaları kopyalayın:
+
+```powershell
+Copy-Item backend/.env.example backend/.env
+Copy-Item frontend/.env.example frontend/.env
+```
+
+macOS/Linux üzerinde aynı işlem için `cp` kullanın. Mevcut `.env` dosyanız varsa üzerine yazmayın.
+Frontend'deki `VITE_BACKEND_URL` farklı bir backend adresi için değiştirilebilir; varsayılan `http://localhost:8000`.
 
 API anahtarları GitHub deposuna eklenmez. Çalıştırmadan önce `backend/.env` içinde
 `MAPBOX_ACCESS_TOKEN` ve `ROBOFLOW_API_KEY`, `frontend/.env` içinde ise
@@ -27,11 +58,15 @@ PyTorch kurulması gerekmez.
 
 ## Çalıştırma
 
-Önce ZIP dosyasını bir klasöre tamamen çıkarın. ZIP içinden çalıştırmayın.
+Depoyu klonlayın:
 
-Windows'ta proje ana klasöründe iki ayrı terminal açın; uygulama çalıştığı sürece
-ikisi de açık kalmalıdır. Başka bilgisayardan gelen `.venv` veya `node_modules`
-klasörlerini kullanmak yerine bağımlılıkları o bilgisayarda kurun.
+```bash
+git clone https://github.com/elanur04/geosim.git
+cd geosim
+```
+
+Proje ana klasöründe iki ayrı terminal açın; uygulama çalıştığı sürece ikisi de açık
+kalmalıdır. Aşağıdaki komutlar Windows içindir; macOS/Linux notu bölümün sonundadır.
 
 **1. terminal — backend**
 
@@ -94,8 +129,10 @@ frontend/                   React + Vite + deck.gl arayüzü
 Her komut grubunu proje ana klasöründen açılmış ayrı bir terminalde çalıştırın.
 
 ```bash
-cd backend && python -m unittest discover -p "test_*.py"
-cd frontend && npm test
+python -m unittest discover -s backend -p "test_*.py"
+npm --prefix frontend test
+npm --prefix frontend run lint
+npm --prefix frontend run build
 ```
 
 ## İsteğe bağlı: yerel modeller
@@ -107,17 +144,16 @@ model eğitimi için ek paketler gerekir:
 pip install -r backend/requirements-ml.txt
 ```
 
-## Gönderilecek dosyalar ve bağlantı gereksinimi
-
-ZIP içinde `backend/` (kayıtlı çalışma alanları için `data/` dahil), `frontend/`,
-`README.md` bulunmalıdır. `frontend/package.json` ve `frontend/package-lock.json`
-dosyalarının ZIP'e eklendiğini kontrol edin. Mevcut anahtarlarla özel paylaşım
-yapılacaksa iki `.env` dosyasını ayrıca ekleyin; bu dosyalar GitHub'da bulunmaz.
-Anahtarlarla yapılan istekler anahtar sahibinin servis kotasını kullanır.
-`.git`, `.venv`, `node_modules`, `__pycache__` ve
-`frontend/dist` kurulum için gerekli değildir.
+## Bağlantı gereksinimi ve sorun giderme
 
 Mapbox ve Roboflow özellikleri geçerli API anahtarları, servis kotası ve internet
-erişimi gerektirir. Anahtarların dosyada bulunması servislerin erişilebilirliğini
-garanti etmez. Harita açılmazsa önce iki terminaldeki hata mesajlarını kontrol edin.
+erişimi gerektirir. Harita açılmazsa önce iki terminaldeki hata mesajlarını kontrol edin.
 8000 veya 5173 portu doluysa önce bu portu kullanan eski uygulama oturumunu kapatın.
+
+## Bilinen sınırlar
+
+- Araştırma/eğitim prototipidir; trafik modeli gerçek trafik sayımlarıyla kalibre edilmemiştir.
+- OSM kapsamı ve bina tespit başarısı bölgeye göre değişir. `backend/verification/` deney kayıtları, bağımsız ve tüm bölgelere genellenebilir bir doğruluk garantisi değildir.
+- Ana harita ve analiz için servis anahtarları gerekir; birim testleri canlı servis anahtarı gerektirmez.
+- API'de kullanıcı kimlik doğrulaması yoktur ve CORS geniş açıktır. Genel internete açılmadan önce erişim denetimi ve izin verilen origin listesi düzenlenmelidir.
+- Mapbox ve harita kitaplıkları büyük bir frontend paketi üretir; yavaş bağlantılar için yükleme performansı ayrıca ölçülmelidir.
