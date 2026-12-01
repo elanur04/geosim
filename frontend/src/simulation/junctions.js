@@ -4,7 +4,7 @@
 //  - Sinyal grubu: birbirine `tlsJoinM` metreden yakın kavşak düğümleri tek denetim olarak ele alınır
 //    (bölünmüş yolların kesişimi 2–4 düğüm üretir; SUMO --tls.join). Grup sinyallidir, eğer
 //      · OSM'de bir düğümüne `signalJoinM` içinde trafik ışığı varsa (SUMO --tls.guess-signals), ya da
-//      · tahmin açıkken: dışarıdan gelen şeritlerin hızları toplamı ≥ `tlsGuessThresholdKmh`
+//      · tahmin açıkken (varsayılan kapalı): dışarıdan gelen şeritlerin hızları toplamı ≥ `tlsGuessThresholdKmh`
 //        (SUMO --tls.guess.threshold, 250 km/sa), en az 3 yaklaşım var ve otoyol/ana arter (trunk) içermiyor
 //        (bunlar katlı kavşaktır; bağlantı kolları birleşme önceliğiyle işler). Servis yolları (site/otopark
 //        girişleri) toplam ve yaklaşım sayısına katılmaz; en az bir yaklaşım tertiary ya da üstü olmalı
@@ -18,7 +18,7 @@ import { pointAlong } from './geo.js';
 
 export const JUNCTION_DEFAULTS = Object.freeze({
   control: 'rules',          // 'rules' | 'simple' (eski model: düğüm başına şerit kapısı, kural yok)
-  tlsGuess: true,
+  tlsGuess: false,           // ışık yalnız OSM'de işaretliyse konur; true: SUMO benzeri tahmin de eklenir
   tlsGuessThresholdKmh: 250,
   signalJoinM: 25,
   tlsJoinM: 20,

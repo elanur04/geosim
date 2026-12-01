@@ -1,0 +1,725 @@
+{
+  "label": "Exploratory smoke check, one seed; not the scientific 90-run study",
+  "seconds": 2.1165655,
+  "graph": {
+    "nodes": 231,
+    "edges": 602,
+    "components": 8,
+    "largestNodes": 228,
+    "largestNodeShare": 0.987012987012987,
+    "largestLengthShare": 0.9930575916078769,
+    "droppedEdges": 3,
+    "gateways": 7,
+    "entryGateways": 5,
+    "exitGateways": 6,
+    "snapToleranceM": 8,
+    "laneMode": "osm",
+    "multiLaneEdges": 12,
+    "laneKm": 29.75326720776148,
+    "meanLanes": 1.0627132698755688,
+    "laneTagShare": 0.08803616214013064
+  },
+  "cliGraph": {
+    "nodes": 231,
+    "edges": 602,
+    "components": 8,
+    "largestNodes": 223,
+    "largestNodeShare": 0.9653679653679653,
+    "largestLengthShare": 0.9506589363945952,
+    "droppedEdges": 9,
+    "gateways": 0,
+    "entryGateways": 0,
+    "exitGateways": 0,
+    "snapToleranceM": 1.5,
+    "laneMode": "osm",
+    "multiLaneEdges": 7,
+    "laneKm": 27.414718961313252,
+    "meanLanes": 1.022857042972006,
+    "laneTagShare": 0.04736327847162577
+  },
+  "demand": {
+    "medianFloors": 3,
+    "floorsMode": "median",
+    "radiusM": 75,
+    "baseWeight": 1,
+    "buildings": 1442,
+    "buildingsWithinRadius": 1435,
+    "buildingCoverage": 0.9951456310679612,
+    "floorAreaCoverage": 0.9984876767109994
+  },
+  "scenarios": [
+    "S0",
+    "S1",
+    "S2"
+  ],
+  "runs": [
+    {
+      "scenario": "S0",
+      "density": "low",
+      "seed": 202601,
+      "rate": 0.6,
+      "warmup": 60,
+      "measure": 300,
+      "arrivals": 235,
+      "unroutable": 0,
+      "entered": 235,
+      "completedInWindow": 186,
+      "completedTotal": 190,
+      "meanTravelTimeS": 64.68225806451612,
+      "meanFreeFlowTimeS": 51.28288560465048,
+      "meanDelayRatio": 1.2642725425329024,
+      "meanSpeedMs": 10.955251634411026,
+      "meanSpeedKmh": 39.43890588387969,
+      "tripMeanSpeedMs": 11.223732179079581,
+      "stoppedShare": 0.06704076702961834,
+      "meanQueueDelayS": 0.09095280612580935,
+      "backlogAtEnd": 0,
+      "inNetworkAtEnd": 45,
+      "overlapEvents": 0,
+      "gridlock": false,
+      "hardStops": 0,
+      "junctionControl": "rules",
+      "routing": "dynamic",
+      "reroutes": 35,
+      "externalTripShare": 0.6510638297872341,
+      "throughTripShare": 0.13191489361702127
+    },
+    {
+      "scenario": "S0",
+      "density": "medium",
+      "seed": 202601,
+      "rate": 1.2,
+      "warmup": 60,
+      "measure": 300,
+      "arrivals": 450,
+      "unroutable": 0,
+      "entered": 450,
+      "completedInWindow": 341,
+      "completedTotal": 348,
+      "meanTravelTimeS": 73.374780058651,
+      "meanFreeFlowTimeS": 49.70894808864391,
+      "meanDelayRatio": 1.4622140409399436,
+      "meanSpeedMs": 8.742654452013182,
+      "meanSpeedKmh": 31.473556027247458,
+      "tripMeanSpeedMs": 9.70722728571601,
+      "stoppedShare": 0.12156502229179592,
+      "meanQueueDelayS": 0.12021135928510224,
+      "backlogAtEnd": 0,
+      "inNetworkAtEnd": 102,
+      "overlapEvents": 0,
+      "gridlock": false,
+      "hardStops": 5,
+      "junctionControl": "rules",
+      "routing": "dynamic",
+      "reroutes": 186,
+      "externalTripShare": 0.6377777777777778,
+      "throughTripShare": 0.12444444444444444
+    },
+    {
+      "scenario": "S0",
+      "density": "high",
+      "seed": 202601,
+      "rate": 2,
+      "warmup": 60,
+      "measure": 300,
+      "arrivals": 756,
+      "unroutable": 0,
+      "entered": 756,
+      "completedInWindow": 458,
+      "completedTotal": 470,
+      "meanTravelTimeS": 82.69257641921399,
+      "meanFreeFlowTimeS": 48.5927539711017,
+      "meanDelayRatio": 1.6936865286852336,
+      "meanSpeedMs": 6.56903468547362,
+      "meanSpeedKmh": 23.648524867705035,
+      "tripMeanSpeedMs": 8.551593412504555,
+      "stoppedShare": 0.18001293201102694,
+      "meanQueueDelayS": 0.218184869789648,
+      "backlogAtEnd": 0,
+      "inNetworkAtEnd": 286,
+      "overlapEvents": 0,
+      "gridlock": false,
+      "hardStops": 6,
+      "junctionControl": "rules",
+      "routing": "dynamic",
+      "reroutes": 521,
+      "externalTripShare": 0.623015873015873,
+      "throughTripShare": 0.12962962962962962
+    },
+    {
+      "scenario": "S1",
+      "density": "low",
+      "seed": 202601,
+      "rate": 0.6,
+      "warmup": 60,
+      "measure": 300,
+      "arrivals": 235,
+      "unroutable": 0,
+      "entered": 235,
+      "completedInWindow": 184,
+      "completedTotal": 188,
+      "meanTravelTimeS": 69.42391304347824,
+      "meanFreeFlowTimeS": 53.97815365643007,
+      "meanDelayRatio": 1.276670546866206,
+      "meanSpeedMs": 10.800185834050138,
+      "meanSpeedKmh": 38.8806690025805,
+      "tripMeanSpeedMs": 11.05567860604301,
+      "stoppedShare": 0.0685955581161691,
+      "meanQueueDelayS": 0.083706429314215,
+      "backlogAtEnd": 0,
+      "inNetworkAtEnd": 47,
+      "overlapEvents": 0,
+      "gridlock": false,
+      "hardStops": 0,
+      "junctionControl": "rules",
+      "routing": "dynamic",
+      "reroutes": 53,
+      "externalTripShare": 0.6510638297872341,
+      "throughTripShare": 0.13191489361702127
+    },
+    {
+      "scenario": "S1",
+      "density": "medium",
+      "seed": 202601,
+      "rate": 1.2,
+      "warmup": 60,
+      "measure": 300,
+      "arrivals": 450,
+      "unroutable": 0,
+      "entered": 450,
+      "completedInWindow": 332,
+      "completedTotal": 337,
+      "meanTravelTimeS": 74.10451807228915,
+      "meanFreeFlowTimeS": 51.194023789625355,
+      "meanDelayRatio": 1.440977172483661,
+      "meanSpeedMs": 8.5844024138574,
+      "meanSpeedKmh": 30.903848689886644,
+      "tripMeanSpeedMs": 9.838055962471676,
+      "stoppedShare": 0.12433695806549218,
+      "meanQueueDelayS": 0.1281060961272077,
+      "backlogAtEnd": 0,
+      "inNetworkAtEnd": 113,
+      "overlapEvents": 0,
+      "gridlock": false,
+      "hardStops": 3,
+      "junctionControl": "rules",
+      "routing": "dynamic",
+      "reroutes": 216,
+      "externalTripShare": 0.6377777777777778,
+      "throughTripShare": 0.12444444444444444
+    },
+    {
+      "scenario": "S1",
+      "density": "high",
+      "seed": 202601,
+      "rate": 2,
+      "warmup": 60,
+      "measure": 300,
+      "arrivals": 756,
+      "unroutable": 0,
+      "entered": 755,
+      "completedInWindow": 444,
+      "completedTotal": 454,
+      "meanTravelTimeS": 87.01801801801798,
+      "meanFreeFlowTimeS": 49.86225967886448,
+      "meanDelayRatio": 1.7421843528333973,
+      "meanSpeedMs": 6.507287580244,
+      "meanSpeedKmh": 23.426235288878402,
+      "tripMeanSpeedMs": 8.329794112898295,
+      "stoppedShare": 0.18880418188950698,
+      "meanQueueDelayS": 0.233724751823313,
+      "backlogAtEnd": 1,
+      "inNetworkAtEnd": 301,
+      "overlapEvents": 0,
+      "gridlock": false,
+      "hardStops": 10,
+      "junctionControl": "rules",
+      "routing": "dynamic",
+      "reroutes": 511,
+      "externalTripShare": 0.623015873015873,
+      "throughTripShare": 0.12962962962962962
+    },
+    {
+      "scenario": "S2",
+      "density": "low",
+      "seed": 202601,
+      "rate": 0.6,
+      "warmup": 60,
+      "measure": 300,
+      "arrivals": 235,
+      "unroutable": 0,
+      "entered": 235,
+      "completedInWindow": 184,
+      "completedTotal": 188,
+      "meanTravelTimeS": 64.04945652173912,
+      "meanFreeFlowTimeS": 49.80094831918447,
+      "meanDelayRatio": 1.2755310249652916,
+      "meanSpeedMs": 10.794002181240064,
+      "meanSpeedKmh": 38.85840785246423,
+      "tripMeanSpeedMs": 11.067556186086422,
+      "stoppedShare": 0.07197647660444899,
+      "meanQueueDelayS": 0.07162913462822425,
+      "backlogAtEnd": 0,
+      "inNetworkAtEnd": 47,
+      "overlapEvents": 0,
+      "gridlock": false,
+      "hardStops": 0,
+      "junctionControl": "rules",
+      "routing": "dynamic",
+      "reroutes": 32,
+      "externalTripShare": 0.6510638297872341,
+      "throughTripShare": 0.13191489361702127
+    },
+    {
+      "scenario": "S2",
+      "density": "medium",
+      "seed": 202601,
+      "rate": 1.2,
+      "warmup": 60,
+      "measure": 300,
+      "arrivals": 450,
+      "unroutable": 0,
+      "entered": 450,
+      "completedInWindow": 340,
+      "completedTotal": 348,
+      "meanTravelTimeS": 68.9664705882353,
+      "meanFreeFlowTimeS": 47.87684394958518,
+      "meanDelayRatio": 1.4209199283756588,
+      "meanSpeedMs": 8.987081417360512,
+      "meanSpeedKmh": 32.35349310249784,
+      "tripMeanSpeedMs": 9.953366909832107,
+      "stoppedShare": 0.11442625594710104,
+      "meanQueueDelayS": 0.11863241191668142,
+      "backlogAtEnd": 0,
+      "inNetworkAtEnd": 102,
+      "overlapEvents": 0,
+      "gridlock": false,
+      "hardStops": 3,
+      "junctionControl": "rules",
+      "routing": "dynamic",
+      "reroutes": 179,
+      "externalTripShare": 0.6377777777777778,
+      "throughTripShare": 0.12444444444444444
+    },
+    {
+      "scenario": "S2",
+      "density": "high",
+      "seed": 202601,
+      "rate": 2,
+      "warmup": 60,
+      "measure": 300,
+      "arrivals": 756,
+      "unroutable": 0,
+      "entered": 755,
+      "completedInWindow": 464,
+      "completedTotal": 476,
+      "meanTravelTimeS": 81.23943965517233,
+      "meanFreeFlowTimeS": 46.941861178256055,
+      "meanDelayRatio": 1.6965311264798288,
+      "meanSpeedMs": 6.785672453218008,
+      "meanSpeedKmh": 24.42842083158483,
+      "tripMeanSpeedMs": 8.492243594600051,
+      "stoppedShare": 0.18732361541824516,
+      "meanQueueDelayS": 0.2195075829859557,
+      "backlogAtEnd": 1,
+      "inNetworkAtEnd": 279,
+      "overlapEvents": 0,
+      "gridlock": false,
+      "hardStops": 8,
+      "junctionControl": "rules",
+      "routing": "dynamic",
+      "reroutes": 468,
+      "externalTripShare": 0.623015873015873,
+      "throughTripShare": 0.12962962962962962
+    }
+  ],
+  "cells": [
+    {
+      "scenario": "S0",
+      "density": "low",
+      "rate": 0.6,
+      "runs": 1,
+      "meanTravelTimeS": {
+        "n": 1,
+        "mean": 64.68225806451612,
+        "sd": 0,
+        "ci95": null
+      },
+      "meanSpeedKmh": {
+        "n": 1,
+        "mean": 39.43890588387969,
+        "sd": 0,
+        "ci95": null
+      },
+      "meanDelayRatio": {
+        "n": 1,
+        "mean": 1.2642725425329024,
+        "sd": 0,
+        "ci95": null
+      },
+      "stoppedShare": {
+        "n": 1,
+        "mean": 0.06704076702961834,
+        "sd": 0,
+        "ci95": null
+      },
+      "unroutable": {
+        "n": 1,
+        "mean": 0,
+        "sd": 0,
+        "ci95": null
+      },
+      "reroutes": {
+        "n": 1,
+        "mean": 35,
+        "sd": 0,
+        "ci95": null
+      },
+      "gridlockRuns": 0
+    },
+    {
+      "scenario": "S0",
+      "density": "medium",
+      "rate": 1.2,
+      "runs": 1,
+      "meanTravelTimeS": {
+        "n": 1,
+        "mean": 73.374780058651,
+        "sd": 0,
+        "ci95": null
+      },
+      "meanSpeedKmh": {
+        "n": 1,
+        "mean": 31.473556027247458,
+        "sd": 0,
+        "ci95": null
+      },
+      "meanDelayRatio": {
+        "n": 1,
+        "mean": 1.4622140409399436,
+        "sd": 0,
+        "ci95": null
+      },
+      "stoppedShare": {
+        "n": 1,
+        "mean": 0.12156502229179592,
+        "sd": 0,
+        "ci95": null
+      },
+      "unroutable": {
+        "n": 1,
+        "mean": 0,
+        "sd": 0,
+        "ci95": null
+      },
+      "reroutes": {
+        "n": 1,
+        "mean": 186,
+        "sd": 0,
+        "ci95": null
+      },
+      "gridlockRuns": 0
+    },
+    {
+      "scenario": "S0",
+      "density": "high",
+      "rate": 2,
+      "runs": 1,
+      "meanTravelTimeS": {
+        "n": 1,
+        "mean": 82.69257641921399,
+        "sd": 0,
+        "ci95": null
+      },
+      "meanSpeedKmh": {
+        "n": 1,
+        "mean": 23.648524867705035,
+        "sd": 0,
+        "ci95": null
+      },
+      "meanDelayRatio": {
+        "n": 1,
+        "mean": 1.6936865286852336,
+        "sd": 0,
+        "ci95": null
+      },
+      "stoppedShare": {
+        "n": 1,
+        "mean": 0.18001293201102694,
+        "sd": 0,
+        "ci95": null
+      },
+      "unroutable": {
+        "n": 1,
+        "mean": 0,
+        "sd": 0,
+        "ci95": null
+      },
+      "reroutes": {
+        "n": 1,
+        "mean": 521,
+        "sd": 0,
+        "ci95": null
+      },
+      "gridlockRuns": 0
+    },
+    {
+      "scenario": "S1",
+      "density": "low",
+      "rate": 0.6,
+      "runs": 1,
+      "meanTravelTimeS": {
+        "n": 1,
+        "mean": 69.42391304347824,
+        "sd": 0,
+        "ci95": null
+      },
+      "meanSpeedKmh": {
+        "n": 1,
+        "mean": 38.8806690025805,
+        "sd": 0,
+        "ci95": null
+      },
+      "meanDelayRatio": {
+        "n": 1,
+        "mean": 1.276670546866206,
+        "sd": 0,
+        "ci95": null
+      },
+      "stoppedShare": {
+        "n": 1,
+        "mean": 0.0685955581161691,
+        "sd": 0,
+        "ci95": null
+      },
+      "unroutable": {
+        "n": 1,
+        "mean": 0,
+        "sd": 0,
+        "ci95": null
+      },
+      "reroutes": {
+        "n": 1,
+        "mean": 53,
+        "sd": 0,
+        "ci95": null
+      },
+      "gridlockRuns": 0
+    },
+    {
+      "scenario": "S1",
+      "density": "medium",
+      "rate": 1.2,
+      "runs": 1,
+      "meanTravelTimeS": {
+        "n": 1,
+        "mean": 74.10451807228915,
+        "sd": 0,
+        "ci95": null
+      },
+      "meanSpeedKmh": {
+        "n": 1,
+        "mean": 30.903848689886644,
+        "sd": 0,
+        "ci95": null
+      },
+      "meanDelayRatio": {
+        "n": 1,
+        "mean": 1.440977172483661,
+        "sd": 0,
+        "ci95": null
+      },
+      "stoppedShare": {
+        "n": 1,
+        "mean": 0.12433695806549218,
+        "sd": 0,
+        "ci95": null
+      },
+      "unroutable": {
+        "n": 1,
+        "mean": 0,
+        "sd": 0,
+        "ci95": null
+      },
+      "reroutes": {
+        "n": 1,
+        "mean": 216,
+        "sd": 0,
+        "ci95": null
+      },
+      "gridlockRuns": 0
+    },
+    {
+      "scenario": "S1",
+      "density": "high",
+      "rate": 2,
+      "runs": 1,
+      "meanTravelTimeS": {
+        "n": 1,
+        "mean": 87.01801801801798,
+        "sd": 0,
+        "ci95": null
+      },
+      "meanSpeedKmh": {
+        "n": 1,
+        "mean": 23.426235288878402,
+        "sd": 0,
+        "ci95": null
+      },
+      "meanDelayRatio": {
+        "n": 1,
+        "mean": 1.7421843528333973,
+        "sd": 0,
+        "ci95": null
+      },
+      "stoppedShare": {
+        "n": 1,
+        "mean": 0.18880418188950698,
+        "sd": 0,
+        "ci95": null
+      },
+      "unroutable": {
+        "n": 1,
+        "mean": 0,
+        "sd": 0,
+        "ci95": null
+      },
+      "reroutes": {
+        "n": 1,
+        "mean": 511,
+        "sd": 0,
+        "ci95": null
+      },
+      "gridlockRuns": 0
+    },
+    {
+      "scenario": "S2",
+      "density": "low",
+      "rate": 0.6,
+      "runs": 1,
+      "meanTravelTimeS": {
+        "n": 1,
+        "mean": 64.04945652173912,
+        "sd": 0,
+        "ci95": null
+      },
+      "meanSpeedKmh": {
+        "n": 1,
+        "mean": 38.85840785246423,
+        "sd": 0,
+        "ci95": null
+      },
+      "meanDelayRatio": {
+        "n": 1,
+        "mean": 1.2755310249652916,
+        "sd": 0,
+        "ci95": null
+      },
+      "stoppedShare": {
+        "n": 1,
+        "mean": 0.07197647660444899,
+        "sd": 0,
+        "ci95": null
+      },
+      "unroutable": {
+        "n": 1,
+        "mean": 0,
+        "sd": 0,
+        "ci95": null
+      },
+      "reroutes": {
+        "n": 1,
+        "mean": 32,
+        "sd": 0,
+        "ci95": null
+      },
+      "gridlockRuns": 0
+    },
+    {
+      "scenario": "S2",
+      "density": "medium",
+      "rate": 1.2,
+      "runs": 1,
+      "meanTravelTimeS": {
+        "n": 1,
+        "mean": 68.9664705882353,
+        "sd": 0,
+        "ci95": null
+      },
+      "meanSpeedKmh": {
+        "n": 1,
+        "mean": 32.35349310249784,
+        "sd": 0,
+        "ci95": null
+      },
+      "meanDelayRatio": {
+        "n": 1,
+        "mean": 1.4209199283756588,
+        "sd": 0,
+        "ci95": null
+      },
+      "stoppedShare": {
+        "n": 1,
+        "mean": 0.11442625594710104,
+        "sd": 0,
+        "ci95": null
+      },
+      "unroutable": {
+        "n": 1,
+        "mean": 0,
+        "sd": 0,
+        "ci95": null
+      },
+      "reroutes": {
+        "n": 1,
+        "mean": 179,
+        "sd": 0,
+        "ci95": null
+      },
+      "gridlockRuns": 0
+    },
+    {
+      "scenario": "S2",
+      "density": "high",
+      "rate": 2,
+      "runs": 1,
+      "meanTravelTimeS": {
+        "n": 1,
+        "mean": 81.23943965517233,
+        "sd": 0,
+        "ci95": null
+      },
+      "meanSpeedKmh": {
+        "n": 1,
+        "mean": 24.42842083158483,
+        "sd": 0,
+        "ci95": null
+      },
+      "meanDelayRatio": {
+        "n": 1,
+        "mean": 1.6965311264798288,
+        "sd": 0,
+        "ci95": null
+      },
+      "stoppedShare": {
+        "n": 1,
+        "mean": 0.18732361541824516,
+        "sd": 0,
+        "ci95": null
+      },
+      "unroutable": {
+        "n": 1,
+        "mean": 0,
+        "sd": 0,
+        "ci95": null
+      },
+      "reroutes": {
+        "n": 1,
+        "mean": 468,
+        "sd": 0,
+        "ci95": null
+      },
+      "gridlockRuns": 0
+    }
+  ]
+}

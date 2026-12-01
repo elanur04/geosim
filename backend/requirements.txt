@@ -11,3 +11,4 @@ opencv-python-headless>=4.8
 pillow>=10.0
 shapely>=2.0
 scipy>=1.10            # Değerlendirme betiğindeki eşleştirme (evaluate_buildings.py)
+pandas>=2.2            # Trafik deneyi istatistikleri (analyze_traffic.py)

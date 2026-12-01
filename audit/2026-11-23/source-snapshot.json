@@ -1,0 +1,437 @@
+{
+  "captured_at_utc": "2026-11-23T16:00:45.727842+00:00",
+  "meaning": "Closing source snapshot, after test execution; working tree was changing during audit.",
+  "base_commit": "8b9a9560fadc188c8532fb736552d9d644f6e94b",
+  "working_tree_status": [
+    "M backend/analysis_archive.py",
+    " M backend/api.py",
+    " M backend/evaluate_buildings.py",
+    " M backend/osm_source.py",
+    " M backend/references.py",
+    " M backend/test_analysis_sources.py",
+    " M backend/test_osm_source.py",
+    " M backend/test_references.py",
+    " M backend/vectorize.py",
+    " M frontend/index.html",
+    " M frontend/src/App.jsx",
+    " M frontend/src/components/map/ReferenceAnnotator.jsx",
+    " M frontend/src/components/map/useRegionWorkspace.js",
+    " M frontend/src/simulation/demand.js",
+    " M frontend/src/simulation/engine.js",
+    " M frontend/src/simulation/roadGraph.js",
+    " M frontend/src/simulation/routing.js",
+    " M frontend/src/simulation/scenarios.js",
+    " M frontend/src/simulation/simController.js",
+    " M frontend/src/simulation/useTrafficSimulation.js",
+    " M frontend/tests/region-workspace.test.mjs",
+    " M frontend/tests/sim-controller.test.mjs",
+    " M frontend/tests/simulation.test.mjs",
+    "?? audit/",
+    "?? backend/experiments/",
+    "?? backend/models/experimental/",
+    "?? backend/test_hybrid_gapfill.py",
+    "?? design/",
+    "?? frontend/src/app/",
+    "?? frontend/src/screens/",
+    "?? frontend/src/simulation/batch.worker.js",
+    "?? frontend/src/simulation/junctions.js",
+    "?? frontend/src/simulation/perf.worker.js",
+    "?? frontend/src/simulation/useExperimentBatch.js",
+    "?? frontend/src/styles/",
+    "?? frontend/tests/area-geometry.test.mjs",
+    "?? frontend/tests/batch-stats.test.mjs",
+    "?? frontend/tests/helpers/",
+    "?? frontend/tests/junctions.test.mjs",
+    "?? frontend/tests/sim-invariants.test.mjs"
+  ],
+  "files": [
+    {
+      "path": "backend/analysis_archive.py",
+      "sha256": "e3ba00dd2b1d0c7efec70b4ed6b5f64d2b9436047540c876cb2bca2bf28facd1"
+    },
+    {
+      "path": "backend/api.py",
+      "sha256": "19186ddda751bbf7588eba568b02a50fef28ea683212a08db0754499c9cdbbac"
+    },
+    {
+      "path": "backend/audit_evaluation_inputs.py",
+      "sha256": "3c26d9036f82d302a9dc13f6312dbd5a4ac0fdb8647a6fdf42318edc5370e9f3"
+    },
+    {
+      "path": "backend/building_models.py",
+      "sha256": "7dbfbbf7deaabbe4ebf0860c5dd256ff14e2edc6e30d7abced4801c6fcbbfe64"
+    },
+    {
+      "path": "backend/capture_analysis.py",
+      "sha256": "d4f53db1b5e659726bb00206e7491dd52072048accc2877b09c293463b21b9b8"
+    },
+    {
+      "path": "backend/capture_thresholds.py",
+      "sha256": "681ddc6287bd218be7670770c04afdde473642644ba31955e3b5edc07efde036"
+    },
+    {
+      "path": "backend/compare_building_models.py",
+      "sha256": "21a06fb6772cf6ab2700480121a486760f8ecb2d4ee90293ff19e956cc784fb7"
+    },
+    {
+      "path": "backend/download_building_model.py",
+      "sha256": "212ca8031699103bab4842e3990290afdaf4eb5e4fa704ea8727e87f639ce6ab"
+    },
+    {
+      "path": "backend/evaluate_buildings.py",
+      "sha256": "cce92303743e98dbbd0443bac2b79e628c0850a97d87e29325679eb2d6e8599f"
+    },
+    {
+      "path": "backend/measure_osm_agreement.py",
+      "sha256": "148c29b818114bb94fe6e49e4c4705351aafdaac73a4b89672669549c312907d"
+    },
+    {
+      "path": "backend/osm_source.py",
+      "sha256": "ae52f4884112764d0f3971a0b08c9d1e2e0aa4455998d460b8f3c79b91956b2b"
+    },
+    {
+      "path": "backend/prediction_pipeline.py",
+      "sha256": "5008f3c085b0bb26d4071cf1bd35e4697eb07d5e1c4a441ebb51b235402a5991"
+    },
+    {
+      "path": "backend/prepare_training_data.py",
+      "sha256": "797fb9e49fe46fa731d1dd19d17a5af1f7c3c150bbd3f1a9c4072d88dd59e94d"
+    },
+    {
+      "path": "backend/references.py",
+      "sha256": "8ef0ef54faadb2f485849cd6b126441288b7e5d2dd0d1a4ab9826dfb29138a59"
+    },
+    {
+      "path": "backend/regions.py",
+      "sha256": "c186c679f6ca538786d03056cf4b91641bfb2975c07e3dd3eceb24942aa0df02"
+    },
+    {
+      "path": "backend/requirements.txt",
+      "sha256": "9c3d766f7af364453cde03511f2981f0f6b120f8aeac238a7ec54054a37b4f2e"
+    },
+    {
+      "path": "backend/test_analysis_sources.py",
+      "sha256": "be8db4758a4a69ec2e30a2394671585b6560ed06759946c50a1d4ced7a100169"
+    },
+    {
+      "path": "backend/test_evaluation.py",
+      "sha256": "0448d63af52046ea9e0a3e9c42a2b0311297a3a87c8d810f7dd3372fa977246a"
+    },
+    {
+      "path": "backend/test_hybrid_gapfill.py",
+      "sha256": "8bbf73af255e68eb17785ab50ef6a77237fbf1e9e46f47b2b0192768146253b4"
+    },
+    {
+      "path": "backend/test_inference_integrity.py",
+      "sha256": "baeb017aa51f4b33754f9301bdd88adcf5f61b3bf2ea68597d16ee1f62b34f27"
+    },
+    {
+      "path": "backend/test_model_pipeline.py",
+      "sha256": "afb53268734684b7c09924f18b865018577ec047415ed3849ffa94fff975dd60"
+    },
+    {
+      "path": "backend/test_osm_source.py",
+      "sha256": "9fdf0eb61779d7c2a1ce49d987902e42765bbcab3663917d872615c7069add24"
+    },
+    {
+      "path": "backend/test_references.py",
+      "sha256": "897a71ca757790dff605b823a0149d324b73bdb5d02011bf986c28391ec11eaf"
+    },
+    {
+      "path": "backend/test_regions.py",
+      "sha256": "34f732c5f44ad0ecee2bda2ad543e8ffe7ad021800c2da49c4d590de04c03c2c"
+    },
+    {
+      "path": "backend/train_building_model.py",
+      "sha256": "fd5e6126ac25b5b32feff6a8af33c06d2556dc983a0c21f7d82b2dbebaf78670"
+    },
+    {
+      "path": "backend/vectorize.py",
+      "sha256": "a8ce3e2a1a32a284a54bd21e5ec51e92af7391ed79b91de2e6f35451e039addf"
+    },
+    {
+      "path": "backend/verify_bartin.py",
+      "sha256": "c1dbe58b68b740932af7782cfeaf44fb019413ec9edb10a09b93b285db51ea08"
+    },
+    {
+      "path": "frontend/package-lock.json",
+      "sha256": "d9eee0a35ce5ae928f42cdb9e94d1fbab1097ddd33874a95f690f16647768c2f"
+    },
+    {
+      "path": "frontend/package.json",
+      "sha256": "75cba9b10bab0733a382744df8e5bc6ce66bff1b35d88096f7909e44e5b2def3"
+    },
+    {
+      "path": "frontend/README.md",
+      "sha256": "efe3a170047ec0ed24afdf0e4cf84268d56198ff6027a00ad5cceac628b550b1"
+    },
+    {
+      "path": "frontend/scripts/run-sim.mjs",
+      "sha256": "c3deb2a384b2bbecfe087eeafee3de2843e2b1e1250da75b0b194476d92a407a"
+    },
+    {
+      "path": "frontend/scripts/sweep-density.mjs",
+      "sha256": "7e92f220fdc8c5337dff6f374b14d202e01e3b6f82ca1e67ed04e215337fe872"
+    },
+    {
+      "path": "frontend/src/app/AppShell.jsx",
+      "sha256": "3d3c0d53d855a2ee3b1a1a5d8eb17401098a6a7d9b10a8bb4c10300e74df856c"
+    },
+    {
+      "path": "frontend/src/app/batchStats.js",
+      "sha256": "94694ae276614bf69761851a3203cf584f017d3635b3ede4749a0116f4a97f7b"
+    },
+    {
+      "path": "frontend/src/app/constants.js",
+      "sha256": "075ef6ab03fb265a7a322117289498272733cd8c0143d3e396d71a1c6f481f2c"
+    },
+    {
+      "path": "frontend/src/app/GeoMap.jsx",
+      "sha256": "aebeba88b7837ee48ae226e4ae9519246a82105d0af5323bc046f7505954f870"
+    },
+    {
+      "path": "frontend/src/app/geometry.js",
+      "sha256": "eed09c7b48abf6d65ae2adb1e021c73740969816419f1ff4fc241432c35fd558"
+    },
+    {
+      "path": "frontend/src/app/laneGeometry.js",
+      "sha256": "24028110f2066fdbf5a0611f5581b900a157dfca9dcfa570bd865563637b999b"
+    },
+    {
+      "path": "frontend/src/app/MapPreview.jsx",
+      "sha256": "1c0519c893caef755918235fd30d43659fb5bccde6c6b638e1a57331a74a1802"
+    },
+    {
+      "path": "frontend/src/app/screens.js",
+      "sha256": "6701b28cbf75692f9b02d27949ee429c4c4ee11105fca77c7549eea6412218ac"
+    },
+    {
+      "path": "frontend/src/app/trafficLayers.js",
+      "sha256": "4b780cc248a62816d0a9dd3aecb83d22c5c8d8ed6be48f3f3c5a26e37663d449"
+    },
+    {
+      "path": "frontend/src/app/ui.jsx",
+      "sha256": "d9af1939b973f4896faea719b934f9853d5e4a2bdf8727d8903bc622e8ab424b"
+    },
+    {
+      "path": "frontend/src/app/useGeoWorkspace.js",
+      "sha256": "9be98f2ff3a41d412dab471f5ba9d928f2f8ae455cd0a89ef2f8f9174da36385"
+    },
+    {
+      "path": "frontend/src/app/WorkspaceContext.jsx",
+      "sha256": "b469fbb972b6eaef6a176c42180f17b0457222f97052bf0a8e0451f146716677"
+    },
+    {
+      "path": "frontend/src/App.jsx",
+      "sha256": "d53d9868b5fe5f57fc1cac5185de8c7b8e8f296ace228aa22523b8b5890aace0"
+    },
+    {
+      "path": "frontend/src/components/map/AnalysisReviewPanel.jsx",
+      "sha256": "2c815440beb87c49e519d85cbd67ebfc3f8a1d6809a52fddec4376b66d2a1f21"
+    },
+    {
+      "path": "frontend/src/components/map/DeckMapView.jsx",
+      "sha256": "d58f939004d63021431ed6eb19c48d31c2f0d899b96bd3beb61414d411bafc06"
+    },
+    {
+      "path": "frontend/src/components/map/ModelControls.jsx",
+      "sha256": "b088918280a893bd476109b7a474e791f017fd0b0b393a8fb20dee7b6c4d8cad"
+    },
+    {
+      "path": "frontend/src/components/map/ReferenceAnnotator.jsx",
+      "sha256": "53422e8a027cdfbadbc088553c3e934ca5204733de91d955ecc16d9d792947d2"
+    },
+    {
+      "path": "frontend/src/components/map/referenceCoordinates.js",
+      "sha256": "b97de1eaa6aa3132a8ffc9a3b34fcff32375b98900836fd84be5a34f74a7af58"
+    },
+    {
+      "path": "frontend/src/components/map/RegionEditor.jsx",
+      "sha256": "e6025abebb73f0364546dcdbd573e224b6b161f276c053a4d551b37035ac3161"
+    },
+    {
+      "path": "frontend/src/components/map/SimulationPanel.jsx",
+      "sha256": "81abd448ed99a3e3edd75e29a69ef249ac7a3b53374868f95491c2fc8bc735df"
+    },
+    {
+      "path": "frontend/src/components/map/useRegionWorkspace.js",
+      "sha256": "f026b77342228abf79484bb0cc56b3d2fcd618f4eeded3f2f1a156707aca41f5"
+    },
+    {
+      "path": "frontend/src/index.css",
+      "sha256": "626747e9d757c5201771fab73deb40f8a5bb10a9fdf48489616b95ba5286824a"
+    },
+    {
+      "path": "frontend/src/main.jsx",
+      "sha256": "4b4b864dbe45253425d0c925337180ec07e204295179f80f59551216f466f618"
+    },
+    {
+      "path": "frontend/src/screens/Screen01Workspaces.jsx",
+      "sha256": "4b4c4e9c51eea40b42bf2cfefcd3a0df43c4cfdfa04bd57d1299dd5a4cbfca92"
+    },
+    {
+      "path": "frontend/src/screens/Screen02AreaSelection.jsx",
+      "sha256": "28fa4d9e979ff7cf56580a1d699c2742e5f07681d067cde35fbd526d00705466"
+    },
+    {
+      "path": "frontend/src/screens/Screen03HybridAnalysis.jsx",
+      "sha256": "97bf208541e16c0002dc4f5042dbc33fdc4bb6883094b2289d548f98163cfdaf"
+    },
+    {
+      "path": "frontend/src/screens/Screen04Editor.jsx",
+      "sha256": "2eac3eaf98eff5b3a2dcbe477ac361814c5262498ab8435c0b910699fcbe22bb"
+    },
+    {
+      "path": "frontend/src/screens/Screen05Transfer.jsx",
+      "sha256": "200ef901c88425530ad587046445bc6b3d83310ec3149508b2a9b0f9936bf361"
+    },
+    {
+      "path": "frontend/src/screens/Screen06ScenarioStudio.jsx",
+      "sha256": "e5d311a43fec9b3e9450e107e828e3e919c1114c55b009d90890548ad59982a2"
+    },
+    {
+      "path": "frontend/src/screens/Screen07TrafficSim.jsx",
+      "sha256": "908176f792dfac644d1729a14cb5efcf69a389d6bfa1d43b5835661ae726fbf7"
+    },
+    {
+      "path": "frontend/src/screens/Screen08Comparison.jsx",
+      "sha256": "5c6c2245d6dc929e87bba26df8de68cb23ef01bf61e4fad0b1d67235955eb1c1"
+    },
+    {
+      "path": "frontend/src/screens/Screen09Experiments.jsx",
+      "sha256": "a129c797d2fbf95081805a4bb8a4cf4e80143a1cbf379ba67dabdd34b68b1b0b"
+    },
+    {
+      "path": "frontend/src/screens/Screen10Reference.jsx",
+      "sha256": "9a1ed952a98e2c8e03e0a496227dba3fc40487564ca801ebd75bbaa0d3e4b16d"
+    },
+    {
+      "path": "frontend/src/screens/Screen11Model.jsx",
+      "sha256": "c1d6dc977b67486b57aae9b66cd57a2d55569921dde0e2ade178352c684ff036"
+    },
+    {
+      "path": "frontend/src/screens/Screen12Accuracy.jsx",
+      "sha256": "032b49bdeec66d67eed8916baa336d833e33f4aa7dc0c848ac5d58404d95cbc6"
+    },
+    {
+      "path": "frontend/src/screens/Screen13Geometry.jsx",
+      "sha256": "31a0f96f96f9f8740cc36edb407a9b6dc4b7a25bb8d14f79d4bae6cc59d2595b"
+    },
+    {
+      "path": "frontend/src/screens/Screen14Archive.jsx",
+      "sha256": "155fee7ec0f2ef20a9ec3be1d7daa6516ee524df135cb2a945219106c1cb7ef6"
+    },
+    {
+      "path": "frontend/src/screens/Screen15Performance.jsx",
+      "sha256": "6ab26cff0c983eda48248926a04f90d2a8d427658779fdbba6ddc1aefafe9f0a"
+    },
+    {
+      "path": "frontend/src/screens/Screen16Report.jsx",
+      "sha256": "cba71c71c946d76455e5eecad971abe6b42c8ea641ac13c56a60b2ed2821092c"
+    },
+    {
+      "path": "frontend/src/simulation/batch.worker.js",
+      "sha256": "5b758c836383196b799daab1a5eaa4fa146301c618628f1b75e80a94855e3d4f"
+    },
+    {
+      "path": "frontend/src/simulation/demand.js",
+      "sha256": "113725ecbc440e79af48c476e3458ceeea6bab04ada8aa069380b62558ebc3f4"
+    },
+    {
+      "path": "frontend/src/simulation/engine.js",
+      "sha256": "4f7d885017b7b1c24ae5d181c2e8522b6985a5e0b1b64fe68a81eaa0ae500c7f"
+    },
+    {
+      "path": "frontend/src/simulation/geo.js",
+      "sha256": "fcbbb4713939af3ecdf18485e14a87b9c63c9a651d2601e7cd71f987eb140d61"
+    },
+    {
+      "path": "frontend/src/simulation/idm.js",
+      "sha256": "88ab68093085b979aa7636e5e3af6b31d1e5e8d2aa0367ebeb9f15bdb6774dd1"
+    },
+    {
+      "path": "frontend/src/simulation/junctions.js",
+      "sha256": "183c58fa95f6ff7914919017504a8dbf0bb531814bbd989aae5fd3cc01ae49be"
+    },
+    {
+      "path": "frontend/src/simulation/perf.worker.js",
+      "sha256": "880ac345f9a7b8f0015ef6471627c680a9f610765d3192e32e43d5373b0c7137"
+    },
+    {
+      "path": "frontend/src/simulation/rng.js",
+      "sha256": "98c8cac79c2e9d6cb89299c8ff7c6cfc1c757a291634c553dcb8e621e52b40e7"
+    },
+    {
+      "path": "frontend/src/simulation/roadGraph.js",
+      "sha256": "16206638366d7af8ddea5d01c8fc350e3511147ea1c8dd9ef58dffe1f521b824"
+    },
+    {
+      "path": "frontend/src/simulation/routing.js",
+      "sha256": "267447d63fbcd4cb0047af94ee6a6c400101437aa5e9e479856f9dba49e03e61"
+    },
+    {
+      "path": "frontend/src/simulation/scenarios.js",
+      "sha256": "80fa471686c5dac3619197f354ee441aa8e685199902d639c7328253b6f715d7"
+    },
+    {
+      "path": "frontend/src/simulation/sim.worker.js",
+      "sha256": "edcd2f670c74fcd0d558fe4a0dbec5fa3f8e547f3745c270740bfc0cc9fd5a3a"
+    },
+    {
+      "path": "frontend/src/simulation/simController.js",
+      "sha256": "c4b99617629e9c607f11f9494f1c6d0f76eb32591edd88b35bc9fdb6b09eec56"
+    },
+    {
+      "path": "frontend/src/simulation/useExperimentBatch.js",
+      "sha256": "697f027a6b1406c95877952ff049c8d1c1054b1209929ff3000458f03c75fe5e"
+    },
+    {
+      "path": "frontend/src/simulation/useTrafficSimulation.js",
+      "sha256": "fbd780a03e0aab129d27af8ad665b00bc6c15fe710caa10570b4f374a6c0ba34"
+    },
+    {
+      "path": "frontend/src/styles/geosim.css",
+      "sha256": "efd67807252469b12f7dd6381bd4977ec41e78c2723cb808beed75ae6b812a96"
+    },
+    {
+      "path": "frontend/tests/area-geometry.test.mjs",
+      "sha256": "832ca228f80976923cc2868cb370c452608f70a16fe66129d6083fd920660852"
+    },
+    {
+      "path": "frontend/tests/batch-stats.test.mjs",
+      "sha256": "246e6ace5258bdd793da162329f5bce91e4efa5a34ddaaefba0011037fcf6e4e"
+    },
+    {
+      "path": "frontend/tests/helpers/invariants.mjs",
+      "sha256": "fdde739b8b5a506e4339f16a5e897059811be007e52fa6153680098c0734daab"
+    },
+    {
+      "path": "frontend/tests/junctions.test.mjs",
+      "sha256": "1b69126c33143995d78e0de81fb10e6549713f287732059078219ca9167c8d86"
+    },
+    {
+      "path": "frontend/tests/reference-coordinates.test.mjs",
+      "sha256": "b57c611960963ab85e06d85ea2fb69ecade85be9c7237112e9a643c6717cd3ec"
+    },
+    {
+      "path": "frontend/tests/region-workspace.test.mjs",
+      "sha256": "e0b1205e3d83addb94c1d95d89888381b38ce80c4fd7df5fb6ce53de175db8b3"
+    },
+    {
+      "path": "frontend/tests/sim-controller.test.mjs",
+      "sha256": "502bbf25cd4facdb5d23b59538eb8589a78d36e41030e0cad1ad56bc188f53c8"
+    },
+    {
+      "path": "frontend/tests/sim-invariants.test.mjs",
+      "sha256": "352acb0fa1c221bb32ec78a356764823519bb7a893fd149c8d4b91fcb703322c"
+    },
+    {
+      "path": "frontend/tests/simulation.test.mjs",
+      "sha256": "d069eed4b58779d9915ee2d3c2ff5f33ae5fd8ada36cfaba86160a89717e3ca8"
+    },
+    {
+      "path": "README.md",
+      "sha256": "03a6c880f390c64fc585570386a4a9b68e3d6ddd966fbfc7bb9d59a01b99f974"
+    }
+  ]
+}

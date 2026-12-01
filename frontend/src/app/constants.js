@@ -14,7 +14,7 @@ export const PRESET_LOCATIONS = [
 ];
 
 // Araştırma önerisi (v16) yoğunluk düzeyleri; λ birimi araç/sn.
-export const STUDY_DENSITIES = Object.freeze({ low: 0.6, medium: 1.2, high: 2.0 });
+export { DENSITIES as STUDY_DENSITIES } from '../simulation/engine.js';
 export const DENSITY_LABELS = { low: 'Düşük', medium: 'Orta', high: 'Yüksek' };
 export const SCENARIO_LABELS = { S0: 'Mevcut ağ', S1: 'Yol kapatma', S2: 'Yeni bağlantı' };
 export const SCENARIO_COLORS = { S0: '#5cc8ad', S1: '#e0a062', S2: '#5aa7d6' };

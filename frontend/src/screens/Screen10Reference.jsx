@@ -46,7 +46,7 @@ export default function Screen10Reference() {
   useEffect(() => () => ws.setNavigationGuard(null), [ws]);
 
   useEffect(() => {
-    if (!selected && runs.length) setSelected((runs.find(r => r.status === 'complete') ?? runs[0]).id);
+    if (!selected && runs.length) setSelected((runs.find(r => r.status === 'complete' && r.reference_status === 'draft') ?? runs.find(r => r.status === 'complete') ?? runs[0]).id); // yarım kalan çizim öncelikli
   }, [runs, selected]);
 
   const open = async () => {

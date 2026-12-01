@@ -136,8 +136,8 @@ export function referenceCollection(buildings, manifest, complete, review = {}) 
       reviewed_at: review.reviewed_at || null,
       first_pass_locked_at: review.first_pass_locked_at || null,
       redraw_sample_ids: Array.isArray(review.redraw_sample_ids) ? review.redraw_sample_ids : [],
-      redraw_mean_iou: Number.isFinite(Number(review.redraw_mean_iou)) ? Number(review.redraw_mean_iou) : null,
-      redraw_elapsed_days: Number.isFinite(Number(review.redraw_elapsed_days)) ? Number(review.redraw_elapsed_days) : null,
+      redraw_mean_iou: review.redraw_mean_iou != null && Number.isFinite(Number(review.redraw_mean_iou)) ? Number(review.redraw_mean_iou) : null,
+      redraw_elapsed_days: review.redraw_elapsed_days != null && Number.isFinite(Number(review.redraw_elapsed_days)) ? Number(review.redraw_elapsed_days) : null,
     },
     features: buildings.map(b => ({
       type: 'Feature', id: b.id,

@@ -30,10 +30,29 @@ const SCREENS = {
   13: Screen13Geometry, 14: Screen14Archive, 15: Screen15Performance, 16: Screen16Report,
 };
 
+// Bir ekranda beklenmeyen hata olursa yalnız o ekran yerine kısa bir uyarı gösterilir; menü, harita verisi ve
+// diğer ekranlar çalışmaya devam eder (aksi halde React bütün uygulamayı boş sayfaya çevirir).
+class ScreenBoundary extends React.Component {
+  constructor(props) { super(props); this.state = { error: null }; }
+  static getDerivedStateFromError(error) { return { error }; }
+  componentDidCatch(error, info) { console.error('Ekran hatası:', error, info?.componentStack); }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="gs-note warning" role="alert" style={{ maxWidth: 640 }}>
+        <b>Bu ekran şu an açılamadı.</b>
+        <p style={{ margin: '6px 0 10px' }}>Verileriniz korunuyor. Başka bir ekrana geçebilir ya da bu ekranı yeniden deneyebilirsiniz.</p>
+        <button type="button" className="gs-button" onClick={() => this.setState({ error: null })}>Yeniden dene</button>{' '}
+        <button type="button" className="gs-button" onClick={this.props.onHome}>Çalışma alanlarına dön</button>
+      </div>
+    );
+  }
+}
+
 function CurrentScreen() {
-  const { screen } = useWorkspace();
+  const { screen, setScreen } = useWorkspace();
   const Screen = SCREENS[screen] ?? Screen01Workspaces;
-  return <AppShell><Screen /></AppShell>;
+  return <AppShell><ScreenBoundary key={screen} onHome={() => setScreen(1)}><Screen /></ScreenBoundary></AppShell>;
 }
 
 export default function App() {

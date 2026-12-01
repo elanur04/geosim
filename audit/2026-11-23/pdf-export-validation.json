@@ -1,0 +1,22 @@
+{
+  "validation": {
+    "checked_text_fragments": 690,
+    "missing_fragments": [],
+    "text_overflow": [],
+    "replacement_or_box_characters": [],
+    "rendered_pages": 23
+  },
+  "pdf": {
+    "pdf": "C:\\Users\\ELANUR BEYCAN\\Desktop\\geosim\\output\\pdf\\GeoSim_Test_Raporu_ve_6_Haftalik_Plan_2026-11-23.pdf",
+    "pages": 23,
+    "bytes": 189431,
+    "sections": {
+      "sec_report": 3,
+      "sec_findings": 8,
+      "sec_matrix": 17,
+      "sec_plan": 20
+    },
+    "missing_checks": []
+  },
+  "visual_review": "All 23 pages reviewed in contact sheets; dense tables inspected at full size. No visible clipping or broken Turkish glyphs."
+}

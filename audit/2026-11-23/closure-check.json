@@ -1,0 +1,11 @@
+{
+  "id": "QA-26",
+  "observed": "Automatic closure returns disconnected S1 when no safe closure exists",
+  "reproduced": true,
+  "closure": {
+    "wayId": "b",
+    "routeShare": 0.7,
+    "disconnects": true
+  },
+  "reachabilityPreserved": false
+}

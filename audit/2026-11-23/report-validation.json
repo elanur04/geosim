@@ -1,0 +1,37 @@
+{
+  "checked_at_utc": "2026-11-23T16:00:46.170511+00:00",
+  "open_findings": 26,
+  "p1": 19,
+  "p2": 7,
+  "executed_findings": [
+    "QA-01",
+    "QA-02",
+    "QA-03",
+    "QA-04",
+    "QA-06",
+    "QA-07",
+    "QA-08",
+    "QA-09",
+    "QA-10",
+    "QA-11",
+    "QA-12",
+    "QA-21",
+    "QA-22",
+    "QA-24",
+    "QA-26"
+  ],
+  "source_review_findings": 11,
+  "rejected_hypothesis": "QA-05",
+  "reported_existing_test_results": {
+    "frontend_passed": 61,
+    "backend_passed": 51,
+    "build": "passed",
+    "lint_errors": 0,
+    "lint_warnings": 6
+  },
+  "test_result_note": "Existing suite results recorded from this audit's earlier tool runs; not rerun by this script.",
+  "real_browser_acceptance": "blocked, not completed",
+  "source_files_hashed": 97,
+  "broken_document_links": [],
+  "weekly_plan_sections": 6
+}

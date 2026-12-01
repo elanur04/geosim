@@ -53,7 +53,7 @@ export function pairedDifference(runs, a, b, density, metric = 'meanTravelTimeS'
 export function runsToCsv(runs) {
   const cols = ['arm', 'mode', 'batchId', 'regionId', 'revision', 'configHash', 'scenario', 'density', 'rate', 'seed', 'warmup', 'measure', 'arrivals', 'unroutable', 'entered', 'completedInWindow',
     'completedTotal', 'meanTravelTimeS', 'meanFreeFlowTimeS', 'meanDelayRatio', 'meanSpeedKmh', 'stoppedShare', 'meanQueueDelayS',
-    'backlogAtEnd', 'inNetworkAtEnd', 'gridlock'];
+    'completionRate', 'backlogAtEnd', 'inNetworkAtEnd', 'meanUnfinishedInNetworkS', 'gridlock', 'overlapEvents'];
   const esc = v => (v == null ? '' : typeof v === 'number' ? String(v) : `"${String(v).replace(/"/g, '""')}"`);
   return [cols.join(','), ...runs.map(r => cols.map(c => esc(r[c])).join(','))].join('\n');
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createSimController, updateCongestion } from '../src/simulation/simController.js';
+import { createSimController, graphOptions, smoothQueues, updateCongestion } from '../src/simulation/simController.js';
+import { RESEARCH_PROFILE, applyProfile, simulationOptions } from '../src/simulation/profiles.js';
 import { SEEDS } from '../src/simulation/rng.js';
 
 const LON0 = 32.34, LAT0 = 41.63;
@@ -14,6 +15,8 @@ const roads = () => {
     out.push(road(`h${i}`, [0, 1, 2, 3].map((c) => [c * 100, i * 100]), [0, 1, 2, 3].map((c) => i * 10 + c)));
     out.push(road(`v${i}`, [0, 1, 2, 3].map((r) => [i * 100, r * 100]), [0, 1, 2, 3].map((r) => r * 10 + i)));
   }
+  // S2 için kısayol yeri: uçları 100 m, yol üzerinden 340 m olan iki çıkmaz sokak
+  out.push(road('c1', [[100, 300], [100, 420]], [31, 91]), road('c2', [[200, 300], [200, 420]], [32, 92]));
   return out;
 };
 const buildings = () => Array.from({ length: 16 }, (_, i) => {
@@ -27,10 +30,10 @@ test('Worker denetleyicisi: init -> ready, oynat -> kareler, sıfırla, senaryo 
   ctl.handle({ type: 'init', roads: roads(), buildings: buildings(), rate: 0.6, seed: SEEDS[0] });
   assert.equal(sent[0].type, 'ready');
   assert.deepEqual(Object.keys(sent[0].scenarios), ['S0', 'S1', 'S2']);
-  assert.equal(sent[0].graph.nodes, 16);
+  assert.equal(sent[0].graph.nodes, 18); // 16 ızgara + 2 çıkmaz uç
   // Her kurulumda önce çizim için ağ geometrisi, sonra ilk kare gelir
   assert.equal(sent[1].type, 'network');
-  assert.equal(sent[1].edges.length, 48); // 24 çift yönlü yol parçası
+  assert.equal(sent[1].edges.length, 52); // 26 çift yönlü yol parçası
   assert.equal(sent[2].type, 'frame');
   assert.equal(sent[2].t, 0);
   assert.equal(sent[2].network, sent[1].version);
@@ -46,8 +49,8 @@ test('Worker denetleyicisi: init -> ready, oynat -> kareler, sıfırla, senaryo 
   assert.ok(frame.data instanceof Float32Array && frame.data.length === frame.count * 4);
   assert.equal(frame.ids.length, frame.count);
   assert.equal(new Set(frame.ids).size, frame.count); // kimlikler benzersiz
-  assert.equal(frame.level.length, 48);
-  assert.equal(frame.occupied.length, 48);
+  assert.equal(frame.level.length, 52);
+  assert.equal(frame.occupied.length, 52);
   ctl.handle({ type: 'configure', speed: 5 });
   ctl.tick(0.2); // 0,2 s × 5 = 1 s simülasyon
   assert.ok(Math.abs(sent.at(-1).t - 1) < 1e-9);
@@ -89,8 +92,8 @@ test('Yol yoğunluğu: duran araçlar kenarı sıkışığa çeker, boşalan ken
 });
 
 test('Worker denetleyicisi: sinyal konumları ağ mesajında, durumları her karede; kavşak modeli değiştirilebilir', () => {
-  // Merkez satır/sütun yön başına 2 şeritli ana yol: ortadaki kavşaklar SUMO tahminiyle sinyalli
-  const wide = roads().map((r) => (r.id === 'h1' || r.id === 'v1' ? { ...r, properties: { ...r.properties, highway: 'primary', lanes: '4' } } : r));
+  // Merkez satır/sütun yön başına 2 şeritli ana yol: orta kavşakta OSM ışığı var
+  const wide = roads().map((r) => (r.id === 'h1' || r.id === 'v1' ? { ...r, properties: { ...r.properties, highway: 'primary', lanes: '4', signal_nodes: [11] } } : r));
   const sent = [], ctl = createSimController((m) => sent.push(m));
   ctl.handle({ type: 'init', roads: wide, buildings: buildings(), rate: 0.6, seed: SEEDS[0] });
   const ready = sent.find((m) => m.type === 'ready');
@@ -107,4 +110,56 @@ test('Worker denetleyicisi: sinyal konumları ağ mesajında, durumları her kar
   const net2 = sent.filter((m) => m.type === 'network').at(-1);
   assert.equal(net2.signals.length, 0); // basit modelde ışık yok
   assert.equal(sent.at(-1).live.junctionControl, 'simple');
+});
+
+test('araştırma profili: önerideki değerler uygulanır, seçilen ayarlar profili değiştiremez', () => {
+  const asked = { profile: 'research', routing: 'dynamic', laneMode: 'osm', junctionControl: 'rules', externalShare: 0.5, snapToleranceM: 8, boundary: [[0, 0]] };
+  const s = applyProfile(asked);
+  for (const [k, v] of Object.entries(RESEARCH_PROFILE)) assert.equal(s[k], v, k);
+  const g = graphOptions(asked);
+  assert.deepEqual([g.boundary, g.snapToleranceM, g.laneMode, g.speedMode], [null, 1.5, 'single', 'fixed']);
+  assert.deepEqual(simulationOptions(asked), { routing: 'static', junctionControl: 'simple', externalShare: 0, nodeHeadway: 2, turnSpeeds: false });
+  assert.equal(graphOptions({ boundary: null }).boundary, 'auto'); // gelişmiş profil eskisi gibi
+
+  const wide = roads().map((r) => ({ ...r, properties: { ...r.properties, highway: 'primary', lanes: '4', signal_nodes: [11] } }));
+  const sent = [], ctl = createSimController((m) => sent.push(m));
+  ctl.handle({ type: 'init', ...asked, roads: wide, buildings: buildings(), rate: 0.6, seed: SEEDS[0] });
+  const ready = sent.find((m) => m.type === 'ready'), net = sent.find((m) => m.type === 'network');
+  assert.equal(ready.graph.entryGateways, 0);
+  assert.ok(net.lanes.every((n) => n === 1));
+  assert.equal(net.signals.length, 0);
+  ctl.handle({ type: 'configure', routing: 'dynamic', junctionControl: 'rules' });
+  assert.equal(sent.at(-1).live.junctionControl, 'simple');
+  ctl.handle({ type: 'play' });
+  for (let i = 0; i < 400; i++) ctl.tick(0.25);
+  const live = sent.at(-1).live;
+  assert.deepEqual([live.externalTrips, live.reroutes, live.routing], [0, 0, 'static']);
+  assert.ok(live.completedTotal > 0);
+  // Gelişmiş profile dönünce dış trafik geri gelir
+  ctl.handle({ type: 'init', profile: 'advanced', roads: wide, buildings: buildings(), rate: 0.6, seed: SEEDS[0] });
+  assert.ok(sent.filter((m) => m.type === 'ready').at(-1).graph.entryGateways >= 0);
+});
+
+test('kuyruk boyaması: duran araçlar dur çizgisinden geriye, kuyruk eriyince yavaşça kısalır', () => {
+  const sent = [], ctl = createSimController((m) => sent.push(m));
+  ctl.handle({ type: 'init', roads: roads(), buildings: buildings(), rate: 2, seed: SEEDS[0] });
+  ctl.handle({ type: 'play' });
+  for (let i = 0; i < 600; i++) ctl.tick(0.25);
+  const f = sent.at(-1), net = sent.filter((m) => m.type === 'network').at(-1);
+  assert.equal(f.queues.length, net.edges.length * 4);
+  let queued = 0;
+  for (let i = 0; i < net.edges.length; i++) {
+    const [qs, qe, ss, se] = f.queues.slice(i * 4, i * 4 + 4), len = Math.hypot(...[0, 1].map((k) => net.edges[i].at(-1)[k] - net.edges[i][0][k]));
+    assert.ok(qs <= qe + 1e-6 && ss <= se + 1e-6 && qe <= len + 1e-3, `kenar ${i}`);
+    if (qe - qs > 4) queued++;
+  }
+  assert.ok(queued > 0, 'yoğun trafikte kuyruk görülmeli');
+  // Yumuşatma: kuyruk hemen uzar, yavaşça kısalır, tamamen bitince söner
+  const shown = new Float32Array([10, 10, 10, 10]);
+  smoothQueues(shown, new Float32Array([2, 10, 2, 10]));
+  assert.deepEqual([...shown], [2, 10, 2, 10]);
+  smoothQueues(shown, new Float32Array([8, 10, 8, 10]));
+  assert.ok(shown[0] > 2 && shown[0] < 3);
+  for (let i = 0; i < 80; i++) smoothQueues(shown, new Float32Array([10, 10, 10, 10]));
+  assert.equal(shown[0], shown[1]);
 });

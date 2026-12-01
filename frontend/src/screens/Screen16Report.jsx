@@ -10,6 +10,7 @@ import { ROUTING_DEFAULTS } from '../simulation/engine';
 import { DEFAULT_EXTERNAL_SHARE } from '../simulation/demand';
 import { DEFAULT_LANES } from '../simulation/roadGraph';
 import { JUNCTION_DEFAULTS } from '../simulation/junctions';
+import { applyProfile } from '../simulation/profiles';
 
 const SECTIONS = [
   ['map', 'Harita ve seçili alan'], ['sources', 'Veri kaynakları ve eksik kapsam'], ['accuracy', 'OSM / YZ / hibrit doğruluk'],
@@ -21,16 +22,20 @@ function buildManifest(ws) {
   // Tamamlanmış batch varsa değişmez snapshot'ı kullan; sonradan değişen canlı ayarlar eski manifesti bozmasın (QA-19)
   const snap = ws.batch.snapshot;
   const t = snap?.area ?? ws.transfer;
-  const simCfg = snap?.simSettings ?? {
+  const simCfg = snap?.simSettings ?? applyProfile({
     floorsMode: ws.sim.settings.floorsMode,
     closeWayId: ws.sim.settings.closeWayId ?? null,
+    profile: ws.sim.settings.profile,
     routing: ws.sim.settings.routing,
     laneMode: ws.sim.settings.laneMode,
     junctionControl: ws.sim.settings.junctionControl,
     densities: STUDY_DENSITIES,
     seeds: SEEDS,
-  };
-  const resolvedClosure = ws.batch.scenarios?.S1?.closure?.wayId ?? simCfg.closeWayId ?? ws.sim.report?.scenarios?.S1?.closure?.wayId ?? null;
+  });
+  // Kapatma: sokak parçasının adı, kimliği, uzunluğu ve kapatılan kenarlar (çizgiler rapora yazılmaz)
+  const closureInfo = ws.batch.scenarios?.S1?.closure ?? ws.sim.report?.scenarios?.S1?.closure ?? null;
+  const resolvedClosure = closureInfo ? { id: closureInfo.id ?? closureInfo.wayId, name: closureInfo.name ?? null, highway: closureInfo.highway ?? null, length_m: closureInfo.lengthM ?? null,
+    route_share: closureInfo.routeShare ?? null, rank: closureInfo.rank ?? null, manual: !!closureInfo.manual, edge_ids: closureInfo.edgeIds ?? null } : (simCfg.closeWayId ?? null);
   const resolvedConnector = ws.batch.scenarios?.S2?.connector ?? ws.sim.report?.scenarios?.S2?.connector ?? null;
   return {
     generated_at: new Date().toISOString(), app: 'GeoSim araştırma prototipi',
@@ -42,7 +47,7 @@ function buildManifest(ws) {
       saved_id: snap?.regionId ?? ws.editor.region?.id ?? null,
       revision: snap?.revision ?? ws.editor.region?.revision ?? null,
     },
-    area: snap?.area ?? (ws.transfer ? { id: ws.transfer.id, kind: ws.transfer.kind, ring: ws.transfer.ring, revision: ws.transfer.revision, transferred_at: ws.transfer.at, purpose: ws.transfer.purpose, buildings: ws.transfer.buildings.length, roads: ws.transfer.roads.length, clipped_roads: ws.transfer.clippedRoads } : null),
+    area: snap?.area ?? (ws.transfer ? { id: ws.transfer.id, kind: ws.transfer.kind, ring: ws.transfer.ring, sim_ring: ws.transfer.simRing ?? ws.transfer.ring, context_margin_m: ws.transfer.marginM ?? 0, revision: ws.transfer.revision, transferred_at: ws.transfer.at, purpose: ws.transfer.purpose, buildings: ws.transfer.buildings.length, roads: ws.transfer.roads.length, clipped_roads: ws.transfer.clippedRoads } : null),
     analysis: ws.meta || snap ? {
       run_id: snap?.sourceRun ?? ws.meta?.analysis_run_id ?? null,
       source: ws.meta?.source ?? null,
@@ -61,8 +66,10 @@ function buildManifest(ws) {
       idm: IDM_DEFAULTS, dt_s: 0.1, warmup_s: WARMUP_S, measure_s: MEASURE_S,
       densities_veh_per_s: simCfg.densities ?? STUDY_DENSITIES,
       seeds: simCfg.seeds ?? SEEDS,
+      profile: simCfg.profile ?? null,
+      snap_tolerance_m: simCfg.snapToleranceM ?? null,
       floors_mode: simCfg.floorsMode,
-      routing: { mode: simCfg.routing, ...ROUTING_DEFAULTS, external_share: DEFAULT_EXTERNAL_SHARE },
+      routing: { mode: simCfg.routing, ...ROUTING_DEFAULTS, external_share: simCfg.externalShare ?? DEFAULT_EXTERNAL_SHARE },
       lanes: { mode: simCfg.laneMode, default_lanes_per_direction: DEFAULT_LANES },
       junctions: { mode: simCfg.junctionControl, ...JUNCTION_DEFAULTS, counts: ws.sim.report?.junctions ?? null },
       closure_way: resolvedClosure,

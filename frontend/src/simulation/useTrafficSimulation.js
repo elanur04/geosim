@@ -1,11 +1,12 @@
 // React köprüsü: yol/bina verisini Worker'a verir, araç karelerini ve özetleri döndürür.
+import { DENSITIES } from './engine.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 // boundary: çalışma alanı halkası [[lon, lat], ...]; sınırda kesilen yollar dış giriş/çıkış kapısı olur.
-export default function useTrafficSimulation({ roads, buildings, enabled, initialRate = 0.35, boundary = null }) {
+export default function useTrafficSimulation({ roads, buildings, enabled, initialRate = DENSITIES.medium, boundary = null }) {
   const workerRef = useRef(null);
   const [state, setState] = useState({ status: 'idle', report: null, frame: null, live: null, network: null, error: '' });
-  const [settings, setSettings] = useState({ scenario: 'S0', rate: initialRate, seed: 202601, speed: 1, floorsMode: 'median', closeWayId: null,
+  const [settings, setSettings] = useState({ scenario: 'S0', rate: initialRate, seed: 202601, speed: 1, floorsMode: 'median', closeWayId: null, closeAt: null, closureRank: 0, connectorRank: 0, profile: 'advanced',
     routing: 'dynamic', laneMode: 'osm', junctionControl: 'rules' });
 
   const post = useCallback((message) => workerRef.current?.postMessage(message), []);
@@ -27,15 +28,15 @@ export default function useTrafficSimulation({ roads, buildings, enabled, initia
   useEffect(() => {
     if (!enabled || !workerRef.current || !roads?.length) return;
     setState((s) => ({ ...s, status: 'building', error: '', frame: null, live: null, network: null }));
-    post({ type: 'init', roads, buildings, floorsMode: settings.floorsMode, rate: settings.rate, seed: settings.seed,
-      scenario: settings.scenario, closeWayId: settings.closeWayId ?? undefined, routing: settings.routing, boundary: boundary ?? undefined, laneMode: settings.laneMode, junctionControl: settings.junctionControl });
+    post({ type: 'init', profile: settings.profile, roads, buildings, floorsMode: settings.floorsMode, rate: settings.rate, seed: settings.seed,
+      scenario: settings.scenario, closeWayId: settings.closeWayId ?? undefined, closeAt: settings.closeAt ?? undefined, closureRank: settings.closureRank, connectorRank: settings.connectorRank, routing: settings.routing, boundary: boundary ?? undefined, laneMode: settings.laneMode, junctionControl: settings.junctionControl });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, roads, buildings, boundary, settings.floorsMode, settings.closeWayId, settings.laneMode, post]);
+  }, [enabled, roads, buildings, boundary, settings.floorsMode, settings.closeWayId, settings.closeAt, settings.closureRank, settings.connectorRank, settings.laneMode, settings.profile, post]);
 
-  // floorsMode, closeWayId ve laneMode ağı/talebi değiştirir: Worker'a configure değil yeniden init gider (yukarıdaki etki)
+  // floorsMode, closeWayId, closureRank, connectorRank, laneMode ve profile ağı/talebi değiştirir: Worker'a configure değil yeniden init gider (yukarıdaki etki)
   const configure = useCallback((patch) => {
     setSettings((s) => ({ ...s, ...patch }));
-    if (!['floorsMode', 'closeWayId', 'laneMode'].some((k) => k in patch)) post({ type: 'configure', ...patch });
+    if (!['floorsMode', 'closeWayId', 'closeAt', 'closureRank', 'connectorRank', 'laneMode', 'profile'].some((k) => k in patch)) post({ type: 'configure', ...patch });
   }, [post]);
   const play = useCallback(() => { post({ type: 'play' }); setState((s) => ({ ...s, status: 'playing' })); }, [post]);
   const pause = useCallback(() => { post({ type: 'pause' }); setState((s) => ({ ...s, status: 'paused' })); }, [post]);

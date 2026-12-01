@@ -67,7 +67,7 @@ export default function SimulationPanel({ sim, hasData }) {
             </div>
           )}
           {settings.scenario === 'S1' && closure && (
-            <div style={{ fontSize: 11, opacity: 0.75, marginTop: 6 }}>Kapatılan yol: {String(closure.wayId)} (kullanılan rotaların %{Math.round(closure.routeShare * 100)}'i{closure.disconnects ? '; ağı böler' : ''})</div>
+            <div style={{ fontSize: 11, opacity: 0.75, marginTop: 6 }}>Kapatılan yol: {closure.name || String(closure.id ?? closure.wayId)} (kullanılan rotaların %{Math.round(closure.routeShare * 100)}'i{closure.disconnects ? '; ağı böler' : ''})</div>
           )}
           <div style={{ fontSize: 10.5, opacity: 0.6, marginTop: 10, lineHeight: 1.4 }}>
             Not: Sonuçlar senaryoları aynı varsayımlar altında birbiriyle karşılaştırmak içindir.
