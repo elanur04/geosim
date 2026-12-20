@@ -126,12 +126,16 @@ export default function Screen14Archive() {
           <Detail label="Bulut model">{status?.roboflow?.ready ? 'Yapılandırıldı' : 'Anahtar yok'}</Detail>
           <Detail label="Yerel model">{yolo?.ready ? 'Ağırlık hazır' : 'Ağırlık yok'}</Detail>
           <Detail label="İşlem hattı">{status?.pipeline_version ?? '—'}</Detail>
-          <Button primary block disabled={!manifest || ws.isAnalyzing} onClick={() => {
+          <Button primary block disabled={!manifest} onClick={async () => {
+            const run = runs.find(r => r.id === manifest.id);
+            if (await ws.openArchive(manifest, run ? runLabel(run).split(' · ')[0] : undefined)) ws.setScreen(2);
+          }}>Arşiv kopyasını aç (internetsiz)</Button>
+          <Button block disabled={!manifest || ws.isAnalyzing} onClick={() => {
             const run = runs.find(r => r.id === manifest.id);
             ws.analyze({ lat: manifest.request.latitude, lon: manifest.request.longitude, zoom: manifest.request.zoom,
               name: run ? runLabel(run).split(' · ')[0] : undefined });
             ws.setScreen(3);
-          }}>Bu kaydın bölgesini yeniden aç</Button>
+          }}>Aynı bölgeyi canlı yeniden analiz et</Button>
         </Panel>
         <Panel title="Paylaşım kapsamı">
           <Check title="Kod, betikler, manifestler">Açık kaynak paketine dahil</Check>

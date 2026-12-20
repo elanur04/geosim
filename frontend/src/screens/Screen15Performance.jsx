@@ -3,6 +3,8 @@ import { useWorkspace } from '../app/WorkspaceContext';
 import { Button, Check, Detail, Empty, Note, Panel, Pill, Stat, Stats } from '../app/ui';
 import { fmt } from '../app/constants';
 import { DT } from '../simulation/engine';
+import { downloadFile } from '../app/ui';
+import { readFpsTests } from '../app/fpsStats';
 
 const TARGETS = [100, 300, 500];
 const BUDGET_MS = 1000 / 30; // 30 FPS kare bütçesi
@@ -57,6 +59,7 @@ export default function Screen15Performance() {
 
   const log = ws.analysisLog.slice(0, 4);
   const maxStep = Math.max(1, ...bench.results.map(r => r.msPerStep));
+  const [fpsTests] = useState(readFpsTests);
 
   return (
     <>
@@ -108,10 +111,23 @@ export default function Screen15Performance() {
           <Button primary block disabled={bench.status === 'running'} onClick={start}>{bench.status === 'running' ? 'Ölçülüyor…' : 'Performans testini başlat'}</Button>
         </Panel>
       </div>
+      <Panel title="Gerçek çizim hızı · trafik haritasında" action={fpsTests.length > 0 && <Button small onClick={() => downloadFile('fps-olcumleri.json', JSON.stringify(fpsTests, null, 2), 'application/json')}>Kayıtları indir</Button>}>
+        {fpsTests.length ? (
+          <div className="gs-tablewrap">
+            <table>
+              <thead><tr><th>Zaman</th><th>Alan</th><th>Ort. araç</th><th>FPS</th><th>p95 kare</th><th>Sonuç</th></tr></thead>
+              <tbody>{fpsTests.map(t => (
+                <tr key={t.at}><td>{fmt.date(t.at)}</td><td>{t.area}</td><td>{fmt.int(t.meanVehicles)}</td><td>{fmt.dec(t.fps, 1)}</td><td>{fmt.dec(t.p95FrameMs, 1)} ms</td>
+                  <td>{t.passed ? <Pill>≥ 30 FPS</Pill> : <Pill tone="amber">Karşılanmadı</Pill>}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        ) : <Empty action={<Button small onClick={() => ws.setScreen(7)}>Trafik ekranını aç</Button>}>Henüz ölçüm yok. Trafik simülasyonu ekranında "500 araç FPS testi" düğmesine basın.</Empty>}
+      </Panel>
       <Panel title="Yük testi ayrımı">
         <div className="gs-grid2" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
           <Check title="Araç üretim hızı ≠ aktif araç sayısı">λ değerleri deney talebini belirler.</Check>
-          <Check title="90 + 60 trafik koşusundan ayrı">500 araç yalnızca yük testinin hedefidir.</Check>
+          <Check title="150 trafik koşusundan ayrı">500 araç yalnızca yük testinin hedefidir.</Check>
           <Check title="Düşük FPS'de çizim örnekleme">Fizik hesabı ve deney talebi korunur.</Check>
         </div>
       </Panel>

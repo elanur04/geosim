@@ -14,7 +14,8 @@ import {
   buildingSource, formatApiDetail, friendlyError, getViewportBoundingBox,
 } from './constants';
 import { connectedAreaRoads } from './areaNetwork';
-import { clipCollectionToArea, closeRing, polygonIssues, rectangleRing, ringBounds } from './geometry';
+import { clipCollectionToArea, closeRing, polygonIssues, rectangleRing, ringBounds, squareRingKm } from './geometry';
+import { loadArchivedRun } from './archiveLoad';
 
 export const FROZEN_MODEL_KEY = 'geosim.frozenModel';
 
@@ -164,6 +165,24 @@ export default function useGeoWorkspace() {
     }
   }, [viewState.latitude, viewState.longitude, viewState.zoom, hasEdits, resetWorkspace, setError, notify, frozenModel]);
 
+  // Arşivdeki kaydı aynı girdilerle açar (internet ve model çağrısı yok)
+  const openArchive = useCallback(async (manifest, name) => {
+    if (hasEdits) { notify('Arşivi açmadan önce düzenlemeleri kaydedin veya geri alın.', 'error'); return false; }
+    try {
+      const data = await loadArchivedRun(BACKEND_URL, manifest);
+      cancelAnalysis();
+      resetWorkspace();
+      clearRegionScopedRef.current?.();
+      if (name) setRegionName(name);
+      setError('');
+      setGeoJson(data);
+      setRoadsGeoJson({ type: 'FeatureCollection', features: data.features.filter(f => f.properties?.type === 'road') });
+      setViewState(prev => ({ ...prev, latitude: manifest.request.latitude, longitude: manifest.request.longitude, zoom: manifest.request.zoom }));
+      notify('Arşiv kopyası açıldı; internetten yeni veri alınmadı.');
+      return true;
+    } catch (e) { notify(e.message, 'error'); return false; }
+  }, [hasEdits, notify, cancelAnalysis, resetWorkspace, setError]);
+
   // İlk açılışta Balat'ı yükle
   useEffect(() => {
     analyze({ lat: INITIAL_VIEW.latitude, lon: INITIAL_VIEW.longitude, zoom: INITIAL_VIEW.zoom, name: 'İstanbul / Balat' });
@@ -268,6 +287,15 @@ export default function useGeoWorkspace() {
     commitArea(rectangleRing([b.west, b.north], [b.east, b.south]), 'Dikdörtgen');
   }, [viewState, commitArea]);
 
+  // Taranan bölgenin merkezinde km × km kare (simülasyon alanı). Veri kutusu daha küçükse yalnız veri olan kısım kullanılır.
+  const selectSquareKm = useCallback(km => {
+    const b = geoJson?.meta?.bounds;
+    if (!b) { notify('Önce bir bölge tarayın.', 'error'); return; }
+    commitArea(squareRingKm([(b.west + b.east) / 2, (b.north + b.south) / 2], km), `${km}×${km} km kare`);
+    const coverKm = Math.min((b.east - b.west) * 111320 * Math.cos(((b.north + b.south) / 2) * Math.PI / 180), (b.north - b.south) * 111320) / 1000;
+    if (coverKm < km - 0.05) notify(`Taranan alan yalnız ${coverKm.toFixed(1)} km; ${km} km için "Çok uzak · 2×2 km" ile yeniden tarayın.`, 'error');
+  }, [geoJson, commitArea, notify]);
+
   const areaContent = useMemo(() => {
     if (!area || !geoJson) return null;
     const features = [...buildings, ...roads.map(r => ({ ...r, properties: { ...r.properties, type: 'road' } }))];
@@ -310,8 +338,9 @@ export default function useGeoWorkspace() {
 
   // ── Simülasyona aktarım: alan, geometri sürümüyle birlikte dondurulur ──
   const [transfer, setTransfer] = useState(null);
-  // context: keşifsel simülasyonda sokakları bağlamak için çevreden yol eklenir; bilimsel deneyde sınır aynen uygulanır
-  const transferArea = useCallback(({ purpose = 'Keşifsel simülasyon', studyName, area: override, context = purpose.startsWith('Keşifsel') } = {}) => {
+  // context: açılırsa sokakları bağlamak için çevreden (en çok 400 m) yol eklenir. Varsayılan kapalı: alan, seçilen sınır
+  // (ör. 2×2 km kare) aynen kalır; Aktarım ekranındaki kutucukla keşifsel simülasyonda açılabilir.
+  const transferArea = useCallback(({ purpose = 'Keşifsel simülasyon', studyName, area: override, context = false } = {}) => {
     const a = override ?? area;
     const content = override
       ? clipCollectionToArea([...buildings, ...roads.map(r => ({ ...r, properties: { ...r.properties, type: 'road' } }))], override.ring)
@@ -441,7 +470,7 @@ export default function useGeoWorkspace() {
       model: activeModel ? { provider: activeModel.provider, threshold: activeModel.threshold, weights_sha256: activeModel.weights_sha256 ?? null } : { provider: geoJson?.meta?.model_provider ?? MODEL_PROVIDER, threshold: MODEL_CONFIDENCE, weights_sha256: null },
       simSettings: {
         floorsMode: floorsMode ?? sim.settings.floorsMode,
-        closeWayId: sim.settings.closeWayId ?? null, closeAt: sim.settings.closeAt ?? null,
+        closeWayId: sim.settings.closeWayId ?? null, closeAt: sim.settings.closeAt ?? null, connector: sim.settings.connector ?? null,
         closureRank: sim.settings.closureRank ?? 0, connectorRank: sim.settings.connectorRank ?? 0,
         profile, routing: model.routing, laneMode: model.laneMode, junctionControl: model.junctionControl,
         snapToleranceM: model.snapToleranceM ?? GRAPH_DEFAULTS.snapToleranceM,
@@ -453,21 +482,21 @@ export default function useGeoWorkspace() {
     runner.start({
       arm, snapshot, roads: simRoads, buildings: armBuildings,
       floorsMode: floorsMode ?? sim.settings.floorsMode,
-      closeWayId: sim.settings.closeWayId, closeAt: sim.settings.closeAt ?? undefined, closureRank: sim.settings.closureRank ?? 0, connectorRank: sim.settings.connectorRank ?? 0, densities, seeds, scenarios,
+      closeWayId: sim.settings.closeWayId, closeAt: sim.settings.closeAt ?? undefined, connector: sim.settings.connector ?? undefined, auto: false, closureRank: sim.settings.closureRank ?? 0, connectorRank: sim.settings.connectorRank ?? 0, densities, seeds, scenarios,
       boundary: simBoundary ?? undefined, profile, routing: model.routing,
       laneMode: model.laneMode, junctionControl: model.junctionControl,
     });
     return true;
   }, [simRoads, simBuildings, simBoundary, transfer, scientificEligible, scientificIssues, regionName, savedRegion, geoJson, frozenModel,
-    sim.settings.floorsMode, sim.settings.closeWayId, sim.settings.closeAt, sim.settings.closureRank, sim.settings.connectorRank, sim.settings.routing, sim.settings.laneMode, sim.settings.junctionControl, sim.settings.profile,
+    sim.settings.floorsMode, sim.settings.closeWayId, sim.settings.closeAt, sim.settings.connector, sim.settings.closureRank, sim.settings.connectorRank, sim.settings.routing, sim.settings.laneMode, sim.settings.junctionControl, sim.settings.profile,
     batch, floorsBatch, osmBatch, notify]);
 
   return {
     screen, setScreen, setNavigationGuard, viewState, setViewState, basemap, setBasemap,
     geoJson, roadsGeoJson, buildings, roads, counts, meta: geoJson?.meta ?? null,
     isAnalyzing, isAiEnriching, isLoadingRoads, error, setError, toast, notify, regionName, setRegionName,
-    analysisLog, backendOnline, evaluation, setEvaluation, frozenModel, setFrozenModel, analyze, fetchRoads, searchLocations, editor,
-    selectionTool, selectionDraft, selectionActive, startSelection, cancelSelection, selectionClick, finishPolygon, selectView,
+    analysisLog, backendOnline, evaluation, setEvaluation, frozenModel, setFrozenModel, analyze, openArchive, fetchRoads, searchLocations, editor,
+    selectionTool, selectionDraft, selectionActive, startSelection, cancelSelection, selectionClick, finishPolygon, selectView, selectSquareKm,
     area, setArea, areaContent, transfer, setTransfer, transferStale, transferArea, transferEditorMap, saveArea,
     sim, simRoads, simBuildings, batch, floorsBatch, osmBatch, scientificEligible, scientificIssues, startBatch,
   };

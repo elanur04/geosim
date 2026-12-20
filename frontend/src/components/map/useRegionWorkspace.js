@@ -16,6 +16,7 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
   const [coverageReviewed, setCoverageReviewed] = useState(false);
   const [undoCount, setUndoCount] = useState(0);
   const [hoverVertex, setHoverVertex] = useState(false);
+  const pressedVertex = useRef(null);
   const [dragPreview, setDragPreview] = useState(null); // sürüklenen köşe/nesnenin anlık geometrisi
   const history = useRef([]);
   const drag = useRef(null);
@@ -145,12 +146,29 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
     return next;
   };
 
-  const onDragStart = info => {
-    const c = coordOf(info);
+  // Sürükleme, imleç birkaç piksel hareket edince (eşik) algılanır; info o andaki konumdur. Başlangıç noktası fare
+  // basıldığı yerdir: eşik kadar geri gidilir. Yoksa taşınan nesne imleçten ~eşik kadar geride kalır, çizilen
+  // dikdörtgen/yol basılan yerden değil biraz ilerisinden başlar (kayma).
+  const pressPoint = (info, event) => {
+    const dx = Number(event?.deltaX) || 0, dy = Number(event?.deltaY) || 0;
+    if (!dx && !dy) return { c: coordOf(info), x: info.x, y: info.y };
+    const c = info.viewport?.unproject?.([info.x - dx, info.y - dy])?.slice(0, 2);
+    return c?.every(Number.isFinite) ? { c, x: info.x - dx, y: info.y - dy } : { c: coordOf(info), x: info.x, y: info.y };
+  };
+
+  const onDragStart = (info, event) => {
+    const { c, x, y } = pressPoint(info, event);
     if (!c) return;
-    if (drawing) { drag.current = { kind: 'draw', start: c, sx: info.x, sy: info.y, path: [c] }; setPoints([c]); return; }
+    if (drawing) { drag.current = { kind: 'draw', start: c, sx: x, sy: y, path: [c] }; setPoints([c]); return; }
     if (mode === 'move_feature' && selected) { drag.current = { kind: 'move', start: c }; return; }
-    if (mode === 'select' && selected && info.object?.vertexPath) drag.current = { kind: 'vertex', path: info.object.vertexPath };
+    const vertexPath = info.object?.vertexPath ?? pressedVertex.current;
+    if (mode === 'select' && selected && vertexPath) {
+      // Köşe, tutulduğu noktadan taşınır: köşe merkezi ile basılan nokta arasındaki fark korunur (köşe imlece sıçramaz)
+      let ring = selected.geometry.coordinates;
+      for (const i of vertexPath.slice(0, -1)) ring = ring[i];
+      const orig = ring[vertexPath.at(-1)];
+      drag.current = { kind: 'vertex', path: vertexPath, grab: orig ? [orig[0] - c[0], orig[1] - c[1]] : [0, 0] };
+    }
   };
 
   const onDrag = info => {
@@ -161,7 +179,7 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
       if (Math.hypot(info.x - d.sx, info.y - d.sy) < SAMPLE_PX) return; // çok sık örneklemeyi önle
       d.sx = info.x; d.sy = info.y; d.path.push(c); setPoints([...d.path]);
     } else if (d.kind === 'move') setDragPreview(shift(selected.geometry, c[0] - d.start[0], c[1] - d.start[1]));
-    else setDragPreview(withVertex(selected.geometry, d.path, c));
+    else setDragPreview(withVertex(selected.geometry, d.path, [c[0] + d.grab[0], c[1] + d.grab[1]]));
   };
 
   const onDragEnd = info => {
@@ -183,9 +201,15 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
     }
     if (!c || !selected) return;
     if (d.kind === 'move') { patchSelected({}, shift(selected.geometry, c[0] - d.start[0], c[1] - d.start[1])); setMode('select'); }
-    else patchSelected({}, withVertex(selected.geometry, d.path, c));
+    else patchSelected({}, withVertex(selected.geometry, d.path, [c[0] + d.grab[0], c[1] + d.grab[1]]));
   };
 
+  // Dokunmatik basış: köşe üstündeyse hover gibi davranır (haritayı kaydırma kapanır) ve köşe yolu saklanır;
+  // sürükleme eşiği aşıldığında parmak köşeden uzaklaşmış olabileceğinden onDragStart bu yolu kullanır.
+  const onMapPress = info => {
+    pressedVertex.current = info?.object?.vertexPath ?? null;
+    setHoverVertex(!!pressedVertex.current);
+  };
   const onMapHover = info => {
     const over = !!info.object?.vertexPath;
     if (over !== hoverVertex && !drag.current) setHoverVertex(over);
@@ -272,7 +296,7 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
 
   return { region, regions, loadRegions, name, setName: value => { setName(value); setDirty(true); }, dirty, busy, selected, selectedId,
     mode, points, vertex, undoCount, openRegion, reset, onMapClick, saveNew, beginDrawing, finishDrawing: () => finishDrawing(),
-    onDragStart, onDrag, onDragEnd, onMapHover, dragPan, dragPreview,
+    onDragStart, onDrag, onDragEnd, onMapHover, onMapPress, dragPan, dragPreview,
     cancelDrawing: () => { setMode('select'); setPoints([]); setVertex(null); },
     removeLastPoint: () => setPoints(p => p.slice(0, -1)),
     patchSelected, removeSelected, undo, save, replaceCollection: change, select: id => { setSelectedId(id); setMode('select'); }, nextUnreviewed, focusFeature, exportData, restorePrevious,
