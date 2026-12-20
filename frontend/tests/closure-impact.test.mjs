@@ -85,7 +85,7 @@ test('etki ölçümü: kapatılan sokakta akış sıfırlanır, trafik başka so
 });
 
 test('akış değişimi katmanı: kapatılan sokak ve küçük değişimler çizilmez, artış kırmızı / azalış mavi', async () => {
-  const { flowChangeLayer, visibleFlowChanges, FLOW_UP_RGB, FLOW_DOWN_RGB } = await import('../src/app/flowLayer.js');
+  const { flowChangeLayer, visibleFlowChanges, flowLegend, FLOW_TONES } = await import('../src/app/flowLayer.js');
   const path = [[28.95, 41.03], [28.951, 41.03]];
   const flows = [
     { key: 'a', path, s0: 100, s1: 0, diff: -100, closed: true },   // kapatılan
@@ -95,10 +95,13 @@ test('akış değişimi katmanı: kapatılan sokak ve küçük değişimler çiz
   ];
   const { data } = visibleFlowChanges(flows);
   assert.deepEqual(data.map((f) => f.key), ['b', 'c']);
-  const layer = flowChangeLayer(flows);
+  const [casing, layer] = flowChangeLayer(flows);
+  assert.equal(casing.id, 'flow-change-casing');
   assert.equal(layer.id, 'flow-change');
-  assert.deepEqual(layer.props.getColor(data[0]).slice(0, 3), FLOW_UP_RGB);
-  assert.deepEqual(layer.props.getColor(data[1]).slice(0, 3), FLOW_DOWN_RGB);
+  // 80 en büyük değişim: koyu kırmızı; 30 (80'in %37'si): orta mavi; renkler opak
+  assert.deepEqual(layer.props.getColor(data[0]), [...FLOW_TONES.up[2], 255]);
+  assert.deepEqual(layer.props.getColor(data[1]), [...FLOW_TONES.down[1], 255]);
   assert.ok(layer.props.getWidth(data[0]) > layer.props.getWidth(data[1]));
-  assert.equal(flowChangeLayer([]), null);
+  assert.deepEqual(flowLegend(flows).map((t) => [t.from, t.to]), [[0, 27], [27, 53], [53, 80]]);
+  assert.deepEqual(flowChangeLayer([]), []);
 });

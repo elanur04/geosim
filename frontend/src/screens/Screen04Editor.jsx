@@ -210,7 +210,7 @@ export default function Screen04Editor() {
       <div className="gs-cols editor">
         <div className="gs-mapframe tall">
           <GeoMap variant="vector" onClick={e.onMapClick} selectedId={e.selectedId} extraLayers={extraLayers}
-            onHover={e.onMapHover} onDragStart={e.onDragStart} onDrag={e.onDrag} onDragEnd={e.onDragEnd} dragPan={e.dragPan}
+            onHover={e.onMapHover} onDragStart={e.onDragStart} onDrag={e.onDrag} onDragEnd={e.onDragEnd} onPress={e.onMapPress} dragPan={e.dragPan}
             cursor={drawing ? 'crosshair' : e.mode === 'move_feature' ? 'move' : e.mode === 'select' ? undefined : 'crosshair'}>
             {hint && <div className="gs-maphint">{hint}</div>}
             {!ws.geoJson && <div className="gs-mapempty">Düzenlenecek harita yok. Önce bir bölge analiz edin veya kayıtlı alan açın.</div>}

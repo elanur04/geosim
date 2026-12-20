@@ -14,6 +14,19 @@ export function rectangleRing(a, b) {
   return [[w, n], [e, n], [e, s], [w, s], [w, n]];
 }
 
+// Analiz kutusunun (1280 px) kenarı en az km kilometre olacak yakınlaştırma düzeyi. Backend 0,1 hassasiyetle yuvarlar;
+// aşağı yuvarlanır ki kutu istenen boyuttan küçük kalmasın (enleme göre ~%0–7 büyük olabilir).
+export function zoomForKm(lat, km) {
+  const z = Math.log2((40075017 * Math.cos((lat * Math.PI) / 180) * 1280) / (512 * km * 1000));
+  return Math.floor(z * 10) / 10;
+}
+
+// Merkezi (boylam, enlem) olan, kenarı km kilometre olan kare halka
+export function squareRingKm([lon, lat], km) {
+  const dLat = (km * 500) / M_PER_DEG_LAT, dLon = (km * 500) / (M_PER_DEG_LAT * Math.cos((lat * Math.PI) / 180));
+  return rectangleRing([lon - dLon, lat + dLat], [lon + dLon, lat - dLat]);
+}
+
 export function closeRing(points) {
   if (points.length < 3) return null;
   const first = points[0], last = points[points.length - 1];

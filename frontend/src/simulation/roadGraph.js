@@ -445,23 +445,69 @@ function nearestNode(graph, lon, lat, maxSnapM) {
   return best;
 }
 
-// S2: yeni bağlantı yolu. İki uç en yakın mevcut düğümlere bağlanır; düz çizgi kenar eklenir.
+// Polilinyi baştan d metrede ikiye böler; kesim noktası iki parçada da bulunur
+function cutPolyline(pts, cum, d) {
+  let i = 1;
+  while (i < pts.length - 1 && cum[i] < d) i++;
+  const t = (d - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1);
+  const p = [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t];
+  const dedupe = (line) => line.filter((q, k) => k === 0 || Math.hypot(q[0] - line[k - 1][0], q[1] - line[k - 1][1]) > 1e-6);
+  return [dedupe([...pts.slice(0, i), p]), dedupe([p, ...pts.slice(i)]), p];
+}
+
+// S2: yeni yolun ucu bir sokağın ortasına bağlanırsa sokak parçası (iki yönüyle) o noktada bölünür ve yeni bir
+// kavşak düğümü oluşur. Mevcut düğüm/kenar numaraları korunur: ilk yarı eski kenarın yerinde kalır, ikinci yarı ve
+// yeni düğüm sona eklenir (talep S0 düğüm numaralarıyla üretilir). baseNodeCount: S0'ın düğüm sayısı.
+export function splitLinkAt(graph, edgeIndex, along) {
+  const e = graph.edges[edgeIndex];
+  if (!e || !(along > 0 && along < e.length)) throw new Error('Bölme noktası kenarın dışında');
+  const [, , p] = cutPolyline(e.pts, e.cum, along);
+  const [lon, lat] = makeProjection(graph.origin.lon0, graph.origin.lat0).toLonLat(p[0], p[1]);
+  const nodes = graph.nodes.map((n) => ({ ...n })), node = nodes.length;
+  nodes.push({ index: node, id: `split:${e.id}@${along.toFixed(1)}`, x: p[0], y: p[1], lon, lat, split: true });
+  const edges = graph.edges.map((x) => ({ ...x }));
+  const twin = graph.edges.findIndex((x) => x.wayId === e.wayId && x.from === e.to && x.to === e.from && Math.abs(x.length - e.length) < 0.5);
+  const cut = (idx, d) => {
+    const o = graph.edges[idx], [head, tail] = cutPolyline(o.pts, o.cum, d);
+    const splitOf = o.splitOf ?? { id: o.id, from: o.from, to: o.to };
+    const part = (pts, from, to, tag) => {
+      const cum = cumulativeLengths(pts), length = cum[cum.length - 1];
+      return { ...o, id: `${o.id}~${tag}`, from, to, pts, cum, length, freeFlowTime: length / o.speed, splitOf };
+    };
+    edges[idx] = part(head, o.from, node, 1);
+    edges.push(part(tail, node, o.to, 2));
+  };
+  cut(edgeIndex, along);
+  if (twin >= 0) cut(twin, graph.edges[twin].length - along);
+  const g = finalizeGraph(graph.origin, nodes, edges, graph.report);
+  g.baseNodeCount = graph.baseNodeCount ?? graph.nodes.length;
+  return { graph: g, node };
+}
+
+// S2: yeni bağlantı yolu. İki uç en yakın mevcut düğümlere bağlanır (fromNode / toNode verilirse doğrudan o düğüm).
 export function addConnector(graph, fromLonLat, toLonLat, options = {}) {
-  const { twoWay = true, speed = DEFAULT_SPEED_MS, maxSnapM = 60, id = 'connector', highway = 'residential' } = options;
-  const a = nearestNode(graph, fromLonLat[0], fromLonLat[1], maxSnapM);
-  const b = nearestNode(graph, toLonLat[0], toLonLat[1], maxSnapM);
+  // via: kullanıcının uçlar arasında çizdiği ara noktalar (boylam, enlem); yoksa düz çizgi
+  const { twoWay = true, speed = DEFAULT_SPEED_MS, maxSnapM = 60, id = 'connector', highway = 'residential', via = [], fromNode = null, toNode = null } = options;
+  const a = fromNode ?? nearestNode(graph, fromLonLat[0], fromLonLat[1], maxSnapM);
+  const b = toNode ?? nearestNode(graph, toLonLat[0], toLonLat[1], maxSnapM);
   if (a === b) throw new Error('Bağlantının iki ucu aynı düğüme düşüyor');
   const na = graph.nodes[a], nb = graph.nodes[b];
-  const length = Math.hypot(na.x - nb.x, na.y - nb.y);
-  const make = (f, t, p, q, tag) => {
-    const pts = [[p.x, p.y], [q.x, q.y]];
+  const proj = makeProjection(graph.origin.lon0, graph.origin.lat0);
+  const path = [[na.x, na.y], ...via.map(([lon, lat]) => proj.toXY(lon, lat)), [nb.x, nb.y]];
+  const cum = [0];
+  for (let k = 1; k < path.length; k++) cum.push(cum[k - 1] + Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1]));
+  const length = cum[cum.length - 1];
+  const make = (f, t, reverse, tag) => {
+    const pts = reverse ? [...path].reverse() : path;
+    const c = reverse ? cum.map((v) => length - v).reverse() : cum;
     return { id: `${id}:${tag}`, wayId: id, osmId: null, name: null, highway, rank: CLASS_RANK[highway] ?? 1, lanes: 1, level: 0,
-      from: f, to: t, length, speed, freeFlowTime: length / speed, pts, cum: [0, length] };
+      from: f, to: t, length, speed, freeFlowTime: length / speed, pts, cum: c };
   };
   const edges = graph.edges.map((e) => ({ ...e }));
-  edges.push(make(a, b, na, nb, '+'));
-  if (twoWay) edges.push(make(b, a, nb, na, '-'));
+  edges.push(make(a, b, false, '+'));
+  if (twoWay) edges.push(make(b, a, true, '-'));
   const g = finalizeGraph(graph.origin, graph.nodes.map((n) => ({ ...n })), edges, graph.report);
   g.report = { ...graph.report, addedEdges: twoWay ? 2 : 1, connectorLengthM: length };
+  if (graph.baseNodeCount != null) g.baseNodeCount = graph.baseNodeCount;
   return g;
 }

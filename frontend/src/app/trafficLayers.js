@@ -3,22 +3,39 @@
 import { PathLayer, PolygonLayer, ScatterplotLayer } from '@deck.gl/layers';
 import { COORDINATE_SYSTEM } from '@deck.gl/core';
 // Asfalt genişliği ve şerit kayması: laneGeometry.js (yol en az simülasyondaki şeritleri taşıyacak genişlikte)
-import { LANE_WIDTH_M, roadWidth } from './laneGeometry';
-import { roadLevel } from '../simulation/roadGraph';
+import { LANE_WIDTH_M, roadWidth } from './laneGeometry.js';
+import { roadLevel } from '../simulation/roadGraph.js';
+import { PALETTE } from './palette.js';
+
+// 3B görünümde bina yüksekliği (m) ve bilinip bilinmediği. Bilinen: OSM height / kat sayısı, Mapbox yüksekliği, elle
+// girilen kat. Tahmin (YZ binası, alan formülü, varsayılan): gerçek değer bilinmiyor; 3 kat (9,6 m) çizilir.
+// Eski kayıtlarda height_source yoksa Mapbox binasının yüksekliği alan formülüyle karşılaştırılarak anlaşılır.
+const areaFormula = (a) => Math.round(Math.min(45, Math.max(9, 9 + Math.sqrt(a) * 0.45)) * 10) / 10;
+export const UNKNOWN_HEIGHT_M = 9.6;
+export function heightInfo(p = {}) {
+  const h = Number(p.height), floors = Number(p.floors), src = p.height_source;
+  if (p.floors_source === 'manual' && floors > 0) return { h: Math.min(floors * 3.2, 200), known: true };
+  const guessed = src === 'area_heuristic' || src === 'display_default'
+    || (src == null && p.source === 'osm' && p.geometry_source !== 'overpass' && Number(p.area_m2) > 0 && Math.abs(h - areaFormula(Number(p.area_m2))) < 0.2);
+  if (!guessed && Number.isFinite(h) && h > 0) return { h: Math.min(h, 200), known: true };
+  if (!guessed && Number.isFinite(floors) && floors > 0) return { h: Math.min(floors * 3.2, 200), known: true };
+  return { h: UNKNOWN_HEIGHT_M, known: false };
+}
+export const buildingHeight = (p) => heightInfo(p).h;
 
 // Hız eşikleri (m/sn): > 6 akıcı (≈ 22 km/sa), > 2 yavaş, altı kuyruk/duruş
 export const SPEED_CLASSES = [
-  { min: 6, label: 'Akıcı · > 22 km/sa', rgb: [92, 200, 173] },
-  { min: 2, label: 'Yavaş · 7–22 km/sa', rgb: [235, 176, 84] },
-  { min: -Infinity, label: 'Kuyruk · < 7 km/sa', rgb: [222, 98, 86] },
+  { min: 6, label: 'Akıcı · > 22 km/sa', rgb: PALETTE.good },
+  { min: 2, label: 'Yavaş · 7–22 km/sa', rgb: PALETTE.warn },
+  { min: -Infinity, label: 'Kuyruk · < 7 km/sa', rgb: PALETTE.bad },
 ];
 const speedRgb = v => SPEED_CLASSES.find(c => v > c.min).rgb;
 
 // Yol yoğunluğu: kenardaki ortalama hız / serbest akış hızı (Worker'da yumuşatılmış)
 export const CONGESTION_CLASSES = [
-  { min: 0.6, label: 'Akıcı', rgb: [72, 196, 120] },
-  { min: 0.3, label: 'Yavaşlayan araçlar (< 22 km/sa)', rgb: [240, 160, 60] },
-  { min: -Infinity, label: 'Kuyruk (duran araçlar)', rgb: [226, 60, 52] },
+  { min: 0.6, label: 'Akıcı', rgb: PALETTE.good },
+  { min: 0.3, label: 'Yavaşlayan araçlar (< 22 km/sa)', rgb: PALETTE.warn },
+  { min: -Infinity, label: 'Kuyruk (duran araçlar)', rgb: PALETTE.bad },
 ];
 const congestionRgb = r => CONGESTION_CLASSES.find(c => r > c.min).rgb;
 
@@ -38,13 +55,20 @@ function box(cx, cy, cos, sin, front, back, half) {
   return [corner(front, half), corner(front, -half), corner(-back, -half), corner(-back, half)];
 }
 
-function vehicleShapes(vehicles, scale) {
+// 3B görünümde araç gövdesi yüksekliği (m); cam ve lambalar gövdenin üstüne oturur
+const bodyHeight = scale => 1.5 * Math.min(scale, 2);
+
+const BLINK_ON = () => Math.floor(Date.now() / 330) % 2 === 0;
+
+function vehicleShapes(vehicles, scale, solid = false) {
   const { count, data } = vehicles;
   // Boy büyütmesi sınırlı: kuyrukta araçlar 4,5 m + 2 m aralıkla durur; boy bunu aşarsa çizimde üst üste biner.
   // Genişlik ve şerit kaydırması uzak görünümde okunabilirlik için daha fazla büyüyebilir.
   const L = 4.4 * Math.min(scale, 1.3), W = bodyWidth(scale), lane = laneOffset(scale), spread = laneSpread(scale);
   const ids = vehicles.ids, offsets = vehicles.offsets;
   const bodies = new Array(count), glass = new Array(count), lights = [];
+  const top = solid ? bodyHeight(scale) + 0.02 : 0;
+  const lift = (poly, z) => (z ? poly.map(([px, py]) => [px, py, z]) : poly);
   for (let i = 0; i < count; i++) {
     const h = data[i * 4 + 2], v = data[i * 4 + 3];
     const cos = Math.cos(h), sin = Math.sin(h);
@@ -56,13 +80,18 @@ function vehicleShapes(vehicles, scale) {
     const level = vehicles.vehicleLevels?.[i] ?? 0;
     bodies[i] = { level, polygon: box(x, y, cos, sin, L / 2, L / 2, W / 2), color: rgb, v, vid: ids?.[i] ?? null, x, y };
     // Ön cam: gövdenin önüne yakın koyu şerit
-    glass[i] = { level, polygon: box(x + cos * L * 0.12, y + sin * L * 0.12, cos, sin, L * 0.16, L * 0.06, W * 0.4) };
+    glass[i] = { level, polygon: lift(box(x + cos * L * 0.12, y + sin * L * 0.12, cos, sin, L * 0.16, L * 0.06, W * 0.4), top) };
     // Farlar (önde açık sarı) ve stop lambaları (durunca parlak kırmızı)
-    const braking = v < 0.5;
+    const braking = v < 0.5, blink = vehicles.blinkers?.[i] ?? 0;
+    // Dönüş sinyali: sol (+1) / sağ (-1) taraftaki ön ve arka lambalar saniyede ~1,5 kez yanıp söner
+    if (blink && BLINK_ON()) {
+      const sd = blink === 1 ? 1 : -1, sx = -sin * sd * W * 0.42, sy = cos * sd * W * 0.42;
+      for (const end of [0.5, -0.5]) lights.push({ level, polygon: lift(box(x + cos * L * end + sx, y + sin * L * end + sy, cos, sin, L * 0.07, L * 0.07, W * 0.16), top), color: [255, 170, 20, 255] });
+    }
     for (const side of [-1, 1]) {
       const sx = -sin * side * W * 0.3, sy = cos * side * W * 0.3;
-      lights.push({ level, polygon: box(x + cos * L * 0.46 + sx, y + sin * L * 0.46 + sy, cos, sin, L * 0.04, L * 0.04, W * 0.12), color: [255, 244, 196, 230] });
-      lights.push({ level, polygon: box(x - cos * L * 0.46 + sx, y - sin * L * 0.46 + sy, cos, sin, L * 0.04, L * 0.04, W * 0.13),
+      lights.push({ level, polygon: lift(box(x + cos * L * 0.46 + sx, y + sin * L * 0.46 + sy, cos, sin, L * 0.04, L * 0.04, W * 0.12), top), color: [255, 244, 196, 230] });
+      lights.push({ level, polygon: lift(box(x - cos * L * 0.46 + sx, y - sin * L * 0.46 + sy, cos, sin, L * 0.04, L * 0.04, W * 0.13), top),
         color: braking ? [255, 60, 50, 255] : [150, 40, 36, 220] });
     }
   }
@@ -73,16 +102,17 @@ function vehicleShapes(vehicles, scale) {
 // Köprü (katman > 0): altındaki yola düşen gölge ve açık renkli korkuluk; üst yol alttakinden ayrılır.
 export function roadLevels(roads) { return [...new Set(roads.map(d => roadLevel(d.properties)))].sort((a, b) => a - b); }
 
-export function roadLayers(allRoads, id = 'traffic', level = null) {
+// bright: 3B görünüm — binaların arasında kaybolmasın diye açık asfalt ve parlak kenar, piksel alt sınırı geniş
+export function roadLayers(allRoads, id = 'traffic', level = null, bright = false) {
   const roads = level == null ? allRoads : allRoads.filter(d => roadLevel(d.properties) === level);
   const raised = level > 0, sunk = level < 0;
   return [
     ...(raised ? [new PathLayer({ id: `${id}-road-shadow`, data: roads, getPath: d => d.geometry.coordinates, getWidth: d => roadWidth(d.properties) + 6,
       widthUnits: 'meters', widthMinPixels: 9, getColor: [2, 6, 9, 150], capRounded: false, jointRounded: true, pickable: false })] : []),
     new PathLayer({ id: `${id}-road-edge`, data: roads, getPath: d => d.geometry.coordinates, getWidth: d => roadWidth(d.properties) + 1.6,
-      widthUnits: 'meters', widthMinPixels: 5, getColor: raised ? [176, 194, 200, 255] : [74, 98, 106, 255], capRounded: !raised, jointRounded: true }),
+      widthUnits: 'meters', widthMinPixels: bright ? 7 : 5, getColor: raised || bright ? [176, 204, 210, 255] : [74, 98, 106, 255], capRounded: !raised, jointRounded: true }),
     new PathLayer({ id: `${id}-road-asphalt`, data: roads, getPath: d => d.geometry.coordinates, getWidth: d => roadWidth(d.properties),
-      widthUnits: 'meters', widthMinPixels: 3.5, getColor: raised ? [58, 72, 79, 255] : sunk ? [26, 35, 40, 255] : [40, 52, 58, 255], capRounded: true, jointRounded: true }),
+      widthUnits: 'meters', widthMinPixels: bright ? 4.5 : 3.5, getColor: raised ? [58, 72, 79, 255] : sunk ? [26, 35, 40, 255] : bright ? [72, 88, 96, 255] : [40, 52, 58, 255], capRounded: true, jointRounded: true }),
     // Çift yönlü yollarda orta çizgi; tek yönlülerde çizilmez
     new PathLayer({ id: `${id}-road-centre`, data: roads.filter(d => !isOneWay(d.properties)), getPath: d => d.geometry.coordinates,
       getWidth: 0.25, widthUnits: 'meters', widthMinPixels: 0.6, widthMaxPixels: 1.6, getColor: [214, 196, 128, 170] }),
@@ -160,29 +190,69 @@ export function congestionLayer(prepared, frame, zoom, level = null) {
     getPath: d => d.path,
     // Araç gövdelerini örtmeyecek incelikte yoğunluk şeridi
     getColor: d => d.color, getWidth: d => 1.8 * (prepared.lanes?.[d.i] ?? 1) * Math.min(1.6, vehicleScale(zoom)), widthUnits: 'meters', widthMinPixels: 2,
-    capRounded: true, jointRounded: true, updateTriggers: { getPath: [spread, frame.t], getColor: frame.t }, pickable: false,
+    // Düz uç: yuvarlak uç bandı dur çizgisinin ötesine ve araçların altına şişirip kırmızı/turuncu leke gibi gösteriyordu
+    capRounded: false, jointRounded: true, updateTriggers: { getPath: [spread, frame.t], getColor: frame.t }, pickable: false,
   })];
 }
 
 // levels verilirse her katman için ayrı grup döner (Map: katman → deck katmanları); yoksa tek dizi.
-export function vehicleLayers(vehicles, zoom, pickable = true, followId = null, levels = null) {
+// opts.solid: 3B gövde; opts.trails: araç kimliği → son noktalar (vehicleMotion.updateTrails)
+export function vehicleLayers(vehicles, zoom, pickable = true, followId = null, levels = null, opts = {}) {
   if (!vehicles?.count) return levels ? new Map() : [];
-  const shapes = vehicleShapes(vehicles, vehicleScale(zoom));
-  if (!levels) return vehicleGroup(vehicles, shapes, pickable, followId, '');
+  const scale = vehicleScale(zoom), solid = !!opts.solid;
+  const shapes = vehicleShapes(vehicles, scale, solid);
+  const trails = opts.trails ? trailSegments(vehicles, opts.trails, scale) : [];
+  const group = (s, suffix) => [...trailLayer(vehicles, s.trails, scale, suffix), ...vehicleGroup(vehicles, s, pickable, followId, suffix, solid, scale)];
+  if (!levels) return group({ ...shapes, trails }, '');
   const on = (list, l) => list.filter(d => d.level === l);
-  return new Map(levels.map(l => [l, vehicleGroup(vehicles, { bodies: on(shapes.bodies, l), glass: on(shapes.glass, l), lights: on(shapes.lights, l) },
-    pickable, followId, `-${l}`)]));
+  return new Map(levels.map(l => [l, group({ bodies: on(shapes.bodies, l), glass: on(shapes.glass, l), lights: on(shapes.lights, l), trails: on(trails, l) }, `-${l}`)]));
 }
 
-function vehicleGroup(vehicles, { bodies, glass, lights }, pickable, followId, suffix) {
+// İz: aracın geçtiği son noktalar, kendi şeridinde; kuyruğa doğru solan, o anki hız renginde kısa parçalar.
+// Son kayıtlı nokta yerine aracın ekrandaki (yumuşatılmış) konumu kullanılır; iz araçtan önde başlamaz.
+const TRAIL_MIN_SPEED = 0.5;      // m/sn; altında araç duruyor sayılır (arka lamba da v < 0.5'te yanar)
+const TRAIL_MIN_SEGMENT_M = 0.25; // bundan kısa parça çizilmez (yuvarlak uçlar daire gibi görünür)
+export function trailSegments(vehicles, trails, scale) {
+  const { count, data, ids } = vehicles, spread = laneSpread(scale), lane = laneOffset(scale), out = [];
+  for (let i = 0; i < count; i++) {
+    const list = trails.get(ids?.[i]);
+    if (!list || list.length < 2) continue;
+    const head = [data[i * 4], data[i * 4 + 1], data[i * 4 + 2], vehicles.offsets?.[i] ?? null, data[i * 4 + 3]];
+    const pts = [...list.slice(0, -1), head].map(([x, y, h, off, v]) => {
+      const side = off != null ? off * spread : lane;
+      return [x + Math.sin(h) * side, y - Math.cos(h) * side, v];
+    });
+    const level = vehicles.vehicleLevels?.[i] ?? 0, n = pts.length - 1;
+    // Duran araç iz bırakmaz: parçalar sıfıra yakın uzunlukta olur, yuvarlak uçlar üst üste binip opak kırmızı bir leke
+    // (ve zemin katmanlarıyla taramalı titreşim) oluşturur; kırmızıda/kuyrukta bekleyen araçta "patlama" gibi görünürdü.
+    if (data[i * 4 + 3] < TRAIL_MIN_SPEED) continue;
+    for (let k = 0; k < n; k++) {
+      const [x0, y0] = pts[k], [x1, y1, v] = pts[k + 1];
+      if (Math.hypot(x1 - x0, y1 - y0) < TRAIL_MIN_SEGMENT_M) continue;
+      out.push({ level, path: [[x0, y0], [x1, y1]], color: [...speedRgb(v), Math.round(20 + 150 * ((k + 1) / n) ** 1.5)] });
+    }
+  }
+  return out;
+}
+
+function trailLayer(vehicles, segments, scale, suffix) {
+  if (!segments?.length) return [];
+  return [new PathLayer({ id: `veh-trail${suffix}`, data: segments, coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS,
+    coordinateOrigin: [vehicles.origin.lon0, vehicles.origin.lat0, 0], getPath: d => d.path, getColor: d => d.color,
+    getWidth: bodyWidth(scale) * 0.55, widthUnits: 'meters', widthMinPixels: 1.5, capRounded: true, pickable: false,
+    updateTriggers: { getColor: vehicles.t } })];
+}
+
+function vehicleGroup(vehicles, { bodies, glass, lights }, pickable, followId, suffix, solid = false, scale = 1) {
   const followed = followId == null ? null : bodies.find(b => b.vid === followId);
   const common = { coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS, coordinateOrigin: [vehicles.origin.lon0, vehicles.origin.lat0, 0],
     getPolygon: d => d.polygon, stroked: false, updateTriggers: { getFillColor: vehicles.t } };
   return [
     // Gölge: gövdenin hafif kaydırılmış koyu kopyası, araçları asfalttan ayırır
-    new PolygonLayer({ ...common, id: `veh-shadow${suffix}`, data: bodies, getFillColor: [0, 0, 0, 90],
-      getPolygon: d => d.polygon.map(([x, y]) => [x + 0.35, y - 0.35]) }),
-    new PolygonLayer({ ...common, id: `veh-body${suffix}`, data: bodies, getFillColor: d => d.color, stroked: true,
+    new PolygonLayer({ ...common, id: `veh-shadow${suffix}`, data: bodies, getFillColor: [0, 0, 0, solid ? 120 : 90],
+      getPolygon: d => d.polygon.map(([x, y]) => [x + (solid ? 0.8 : 0.35), y - (solid ? 0.8 : 0.35)]) }),
+    new PolygonLayer({ ...common, id: `veh-body${suffix}`, data: bodies, getFillColor: d => d.color, stroked: !solid,
+      extruded: solid, getElevation: bodyHeight(scale),
       getLineColor: [12, 22, 27, 255], lineWidthUnits: 'pixels', getLineWidth: 1, pickable,
       autoHighlight: pickable, highlightColor: [255, 255, 255, 120] }),
     new PolygonLayer({ ...common, id: `veh-glass${suffix}`, data: glass, getFillColor: [22, 36, 44, 215] }),
@@ -193,23 +263,214 @@ function vehicleGroup(vehicles, { bodies, glass, lights }, pickable, followId, s
   ];
 }
 
-// Trafik ışıkları: her sinyalli yaklaşımın dur çizgisi yanında; renk anlık durumdan (0 kırmızı, 1 sarı, 2 yeşil)
+// 3B trafik ışığı: yol kenarında direk, tepesinde 3 lambalı kasa. Kasa yaklaşım yönüne (heading) dik durur ve lambalar
+// yaklaşan araçlara doğru, yani gidiş yönünün tersine bakar. Lambalar kameraya dönük (billboard) disklerdir.
+function signalLayers3d(network, frame, data, sc, suffix, selected) {
+  const k = Math.min(1.6, Math.max(1, sc)), poleH = 4.2 * k, caseH = 1.9 * k, caseW = 0.72 * k, caseD = 0.55 * k, base = poleH - 0.3 * k;
+  const common = { coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS, coordinateOrigin: [network.origin.lon0, network.origin.lat0, 0] };
+  // d.s ışık durumudur (0 kırmızı, 1 sarı, 2 yeşil); yön bileşenleri onu ezmesin diye dirX / dirY adıyla eklenir
+  const parts = data.map(d => {
+    const c = Math.cos(d.heading), s = Math.sin(d.heading), [x, y] = d.p;
+    return { ...d, dirX: c, dirY: s, pole: box(x, y, c, s, 0.07 * k, 0.07 * k, 0.07 * k), housing: box(x, y, c, s, caseD / 2, caseD / 2, caseW / 2).map(([px, py]) => [px, py, base]) };
+  });
+  // Lambalar kasanın iki yüzünde de durur (her bakış açısından aktif lamba yanık görünür)
+  const lamps = parts.flatMap(d => [1, -1].flatMap(side => [0, 1, 2].map(lamp => ({ ...d, lamp, active: d.s === lamp,
+    pos: [d.p[0] - side * d.dirX * (caseD / 2 + 0.14 * k), d.p[1] - side * d.dirY * (caseD / 2 + 0.14 * k), base + caseH * (0.8 - lamp * 0.3)] }))));
+  const active = lamps.filter(l => l.active);
+  return [
+    ...(selected.length ? [new ScatterplotLayer({ ...common, id: `signal-selected${suffix}`, data: selected,
+      getPosition: d => d.p, getRadius: 2.6 * k, radiusUnits: 'meters', radiusMinPixels: 9, filled: false, stroked: true,
+      getLineColor: [110, 231, 255, 240], lineWidthUnits: 'pixels', getLineWidth: 2, pickable: false })] : []),
+    new PolygonLayer({ ...common, id: `signal-pole${suffix}`, data: parts, getPolygon: d => d.pole, extruded: true, getElevation: poleH,
+      filled: true, stroked: false, getFillColor: [78, 88, 96, 255], material: { ambient: 0.5, diffuse: 0.6, shininess: 8 }, pickable: false }),
+    new PolygonLayer({ ...common, id: `signal-case${suffix}`, data: parts, getPolygon: d => d.housing, extruded: true, getElevation: caseH,
+      filled: true, stroked: false, getFillColor: [18, 22, 28, 255], material: { ambient: 0.5, diffuse: 0.7, shininess: 20 },
+      pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 90] }),
+    new ScatterplotLayer({ ...common, id: `signal-glow${suffix}`, data: active, billboard: true, getPosition: d => d.pos, getRadius: 0.95 * k, radiusUnits: 'meters',
+      radiusMinPixels: 11, getFillColor: d => [...SIGNAL_COLORS[d.lamp], 70], pickable: false,
+      updateTriggers: { getFillColor: frame.t, getPosition: frame.t } }),
+    new ScatterplotLayer({ ...common, id: `signal-lamp${suffix}`, data: lamps, billboard: true, getPosition: d => d.pos,
+      getRadius: d => (d.active ? 0.34 * k : 0.22 * k), radiusUnits: 'meters', radiusMinPixels: 4,
+      getFillColor: d => (d.active ? SIGNAL_COLORS[d.lamp] : SIGNAL_DIM[d.lamp]), pickable: true,
+      updateTriggers: { getFillColor: frame.t, getRadius: frame.t } }),
+  ];
+}
+
+// Trafik ışıkları: her sinyalli yaklaşımın dur çizgisi yanında 3 lambalı gövde; aktif lamba parlak yanar
 export const SIGNAL_COLORS = [[232, 64, 52], [246, 196, 60], [76, 214, 120]];
-export function signalLayers(network, frame, zoom, level = null) {
+const SIGNAL_DIM = [[68, 22, 20, 210], [72, 56, 18, 210], [22, 62, 34, 210]];
+export function signalLayers(network, frame, zoom, level = null, opts = {}) {
   const pts = network?.signals;
   if (!pts?.length || !frame?.signals || frame.network !== network.version) return [];
-  const data = pts.map((p, i) => ({ p, s: frame.signals[i] ?? 0, level: network.signalLevels?.[i] ?? 0 })).filter(d => level == null || d.level === level);
+  const meta = network.signalHeadsMeta;
+  const data = pts.map((p, i) => ({
+    p, s: frame.signals[i] ?? 0, level: network.signalLevels?.[i] ?? 0,
+    control: meta?.[i]?.control ?? null, key: meta?.[i]?.key ?? null,
+    source: meta?.[i]?.source ?? null, mode: meta?.[i]?.mode ?? null,
+    approach: meta?.[i]?.approach ?? i, heading: meta?.[i]?.h ?? 0, isSignalHead: true,
+  })).filter(d => level == null || d.level === level);
   if (!data.length) return [];
   const suffix = level == null ? '' : `-${level}`;
+  const sc = Math.min(2, vehicleScale(zoom));
+  const selected = opts.selectedJunctionKey ? data.filter(d => d.key === opts.selectedJunctionKey) : [];
+
+  // 3B görünüm: direk, kasa ve kameraya dönük lambalar (yaklaşan trafiğe bakan yüzde)
+  if (opts.solid && zoom >= 15.8) return signalLayers3d(network, frame, data, sc, suffix, selected);
+
+  // Yakın görünümde 3 lambalı gerçekçi trafik ışığı kutusu; uzakta tek parlak nokta
+  if (zoom >= 15.8) {
+    const br = 0.55 * sc, sp = 1.25 * sc, hw = 0.95 * sc, hh = 2.05 * sc;
+    const cases = data.map(d => ({
+      ...d,
+      polygon: [
+        [d.p[0] - hw, d.p[1] - hh], [d.p[0] + hw, d.p[1] - hh],
+        [d.p[0] + hw, d.p[1] + hh], [d.p[0] - hw, d.p[1] + hh],
+      ],
+    }));
+    // Üst: kırmızı (0), orta: sarı (1), alt: yeşil (2)
+    const bulbs = data.flatMap(d => [0, 1, 2].map(lamp => ({
+      ...d,
+      lamp,
+      pos: [d.p[0], d.p[1] + (1 - lamp) * sp],
+      active: d.s === lamp,
+    })));
+    const activePts = bulbs.filter(b => b.active);
+    return [
+      ...(selected.length ? [new ScatterplotLayer({
+        id: `signal-selected${suffix}`, data: selected,
+        coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS, coordinateOrigin: [network.origin.lon0, network.origin.lat0, 0],
+        getPosition: d => d.p, getRadius: hh + 1.1 * sc, radiusUnits: 'meters', radiusMinPixels: 9,
+        filled: false, stroked: true, getLineColor: [110, 231, 255, 240], lineWidthUnits: 'pixels', getLineWidth: 2, pickable: false,
+      })] : []),
+      new ScatterplotLayer({
+        id: `signal-glow${suffix}`, data: activePts,
+        coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS, coordinateOrigin: [network.origin.lon0, network.origin.lat0, 0],
+        getPosition: d => d.pos, getRadius: br * 2.6, radiusUnits: 'meters', radiusMinPixels: 5,
+        getFillColor: d => [...SIGNAL_COLORS[d.lamp], 80], pickable: false,
+        updateTriggers: { getFillColor: frame.t, getPosition: frame.t },
+      }),
+      new PolygonLayer({
+        id: `signal-case${suffix}`, data: cases,
+        coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS, coordinateOrigin: [network.origin.lon0, network.origin.lat0, 0],
+        getPolygon: d => d.polygon, filled: true, stroked: true,
+        getFillColor: [16, 20, 26, 245],
+        getLineColor: d => (d.source === 'manual' ? [110, 231, 255, 240] : d.mode === 'actuated' ? [120, 239, 197, 210] : d.mode === 'greenWave' ? [90, 167, 214, 210] : [180, 198, 208, 170]),
+        lineWidthUnits: 'pixels', getLineWidth: 1.2, pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 110],
+      }),
+      new ScatterplotLayer({
+        id: `signal-lamp${suffix}`, data: bulbs,
+        coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS, coordinateOrigin: [network.origin.lon0, network.origin.lat0, 0],
+        getPosition: d => d.pos, getRadius: d => (d.active ? br * 1.1 : br * 0.85), radiusUnits: 'meters', radiusMinPixels: 2.2,
+        getFillColor: d => (d.active ? SIGNAL_COLORS[d.lamp] : SIGNAL_DIM[d.lamp]),
+        pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 160],
+        updateTriggers: { getFillColor: frame.t, getRadius: frame.t },
+      }),
+    ];
+  }
+
   const common = { coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS, coordinateOrigin: [network.origin.lon0, network.origin.lat0, 0],
-    data, getPosition: d => d.p, radiusUnits: 'meters', pickable: false };
-  // Yakın görünümde araçtan küçük (≈ 1,6 m çap), uzak görünümde piksel alt sınırıyla okunur
-  const r = 0.8 * Math.min(2, vehicleScale(zoom));
+    data, getPosition: d => d.p, radiusUnits: 'meters' };
+  const r = 1.0 * sc;
   return [
-    new ScatterplotLayer({ ...common, id: `signal-case${suffix}`, getRadius: r + 0.35, radiusMinPixels: 4, getFillColor: [16, 22, 26, 240] }),
-    new ScatterplotLayer({ ...common, id: `signal-lamp${suffix}`, getRadius: r, radiusMinPixels: 3, getFillColor: d => SIGNAL_COLORS[d.s],
-      updateTriggers: { getFillColor: frame.t } }),
+    ...(selected.length ? [new ScatterplotLayer({
+      ...common, id: `signal-selected${suffix}`, data: selected, getRadius: r + 1.2, radiusMinPixels: 8,
+      filled: false, stroked: true, getLineColor: [110, 231, 255, 240], lineWidthUnits: 'pixels', getLineWidth: 2, pickable: false,
+    })] : []),
+    new ScatterplotLayer({
+      ...common, id: `signal-case${suffix}`, getRadius: r + 0.45, radiusMinPixels: 5,
+      getFillColor: [16, 22, 26, 240], stroked: true,
+      getLineColor: d => (d.source === 'manual' ? [110, 231, 255, 220] : d.mode === 'actuated' ? [120, 239, 197, 170] : d.mode === 'greenWave' ? [90, 167, 214, 190] : [180, 198, 208, 150]),
+      lineWidthUnits: 'pixels', getLineWidth: 1.2, pickable: false,
+    }),
+    new ScatterplotLayer({
+      ...common, id: `signal-lamp${suffix}`, getRadius: r, radiusMinPixels: 4,
+      getFillColor: d => SIGNAL_COLORS[d.s], pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 160],
+      updateTriggers: { getFillColor: frame.t },
+    }),
   ];
+}
+
+// Dur çizgileri: sinyalli kavşaklarda belirgin beyaz, yol-ver yaklaşımlarında ince soluk çizgi
+export function stopLineLayers(network, zoom, level = null) {
+  const lines = network?.stopLines;
+  if (!lines?.length || zoom < 15.8) return [];
+  const filtered = lines.filter(d => level == null || (d.level ?? 0) === level);
+  if (!filtered.length) return [];
+  const toSeg = d => ({ path: [[d.x + d.nx * d.o1, d.y + d.ny * d.o1], [d.x + d.nx * d.o2, d.y + d.ny * d.o2]] });
+  const sigData = filtered.filter(d => d.kind !== 'yield').map(toSeg);
+  const yieldData = filtered.filter(d => d.kind === 'yield').map(toSeg);
+  const suffix = level == null ? '' : `-${level}`;
+  const out = [];
+  if (yieldData.length) {
+    out.push(new PathLayer({
+      id: `stop-lines-yield${suffix}`, data: yieldData, coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS,
+      coordinateOrigin: [network.origin.lon0, network.origin.lat0, 0],
+      getPath: d => d.path, getColor: [185, 202, 212, 95], getWidth: 0.25, widthUnits: 'meters', widthMinPixels: 1,
+      capRounded: false, pickable: false,
+    }));
+  }
+  if (sigData.length) {
+    out.push(new PathLayer({
+      id: `stop-lines${suffix}`, data: sigData, coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS,
+      coordinateOrigin: [network.origin.lon0, network.origin.lat0, 0],
+      getPath: d => d.path, getColor: [242, 248, 252, 235], getWidth: 0.55, widthUnits: 'meters', widthMinPixels: 2,
+      capRounded: false, pickable: false,
+    }));
+  }
+  return out;
+}
+
+// Şerit yön okları: çok şeritli yaklaşımlarda izinli dönüşleri asfaltta gösterir
+export function laneArrowLayers(network, zoom, level = null) {
+  const arrows = network?.laneArrows;
+  if (!arrows?.length || zoom < 16.5) return [];
+  const paths = [];
+  for (const a of arrows) {
+    if (level != null && (a.level ?? 0) !== level) continue;
+    const cx = a.x + Math.sin(a.heading) * a.off, cy = a.y - Math.cos(a.heading) * a.off;
+    const cos = Math.cos(a.heading), sin = Math.sin(a.heading);
+    const pt = (along, side) => [cx + cos * along - sin * side, cy + sin * along + cos * side];
+    // Gövde
+    paths.push([pt(-1.1, 0), pt(0.7, 0)]);
+    for (const m of a.moves) {
+      if (m === 'straight') {
+        paths.push([pt(0.7, 0), pt(1.3, 0)], [pt(0.95, 0.32), pt(1.3, 0)], [pt(0.95, -0.32), pt(1.3, 0)]);
+      } else if (m === 'left') {
+        paths.push([pt(0.4, 0), pt(0.9, 0.6)], [pt(0.55, 0.65), pt(0.9, 0.6)], [pt(0.92, 0.25), pt(0.9, 0.6)]);
+      } else if (m === 'right') {
+        paths.push([pt(0.4, 0), pt(0.9, -0.6)], [pt(0.55, -0.65), pt(0.9, -0.6)], [pt(0.92, -0.25), pt(0.9, -0.6)]);
+      }
+    }
+  }
+  if (!paths.length) return [];
+  const suffix = level == null ? '' : `-${level}`;
+  return [new PathLayer({
+    id: `lane-arrows${suffix}`, data: paths, coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS,
+    coordinateOrigin: [network.origin.lon0, network.origin.lat0, 0],
+    getPath: d => d, getColor: [224, 236, 242, 135], getWidth: 0.22, widthUnits: 'meters', widthMinPixels: 1,
+    capRounded: true, jointRounded: true, pickable: false,
+  })];
+}
+
+// Kavşak seçim / düzenleme işaretleri (tüm kavşakları tıklanabilir yapar)
+export function junctionMarkerLayers(network, zoom, opts = {}) {
+  const jxs = network?.junctions;
+  if (!jxs?.length || (!opts.editingJunctions && !opts.selectedJunctionKey)) return [];
+  const data = (opts.editingJunctions ? jxs : jxs.filter(j => (j.clusterKey ?? j.key) === opts.selectedJunctionKey))
+    .map(j => ({ p: [j.x, j.y], junction: j, isJunctionMarker: true, selected: (j.clusterKey ?? j.key) === opts.selectedJunctionKey }));
+  if (!data.length) return [];
+  const r = 3.8 * Math.min(1.8, vehicleScale(zoom));
+  return [new ScatterplotLayer({
+    id: 'junction-markers', data, coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS,
+    coordinateOrigin: [network.origin.lon0, network.origin.lat0, 0],
+    getPosition: d => d.p, getRadius: d => (d.selected ? r * 1.25 : r), radiusUnits: 'meters', radiusMinPixels: 6,
+    filled: true, stroked: true,
+    getFillColor: d => (d.junction.type === 'signal' ? [0, 229, 176, d.selected ? 75 : 35] : [245, 180, 75, d.selected ? 75 : 30]),
+    getLineColor: d => (d.selected ? [255, 255, 255, 255] : d.junction.type === 'signal' ? [0, 229, 176, 220] : [245, 180, 75, 200]),
+    lineWidthUnits: 'pixels', getLineWidth: d => (d.selected ? 2.5 : 1.5),
+    pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 140],
+    updateTriggers: { getRadius: opts.selectedJunctionKey, getFillColor: opts.selectedJunctionKey, getLineColor: opts.selectedJunctionKey },
+  })];
 }
 
 // Takip edilen aracın coğrafi konumu ve durumu (araç ağdan çıktıysa null)

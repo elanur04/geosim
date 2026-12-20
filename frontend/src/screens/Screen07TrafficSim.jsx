@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { PathLayer, ScatterplotLayer } from '@deck.gl/layers';
 import { useWorkspace } from '../app/WorkspaceContext';
 import GeoMap, { boundsOfFeatures } from '../app/GeoMap';
 import { Button, Detail, Dialog, Empty, Field, Note, Panel, Pill, Segment, Stat, Stats } from '../app/ui';
@@ -10,6 +11,19 @@ import { DEFAULT_EXTERNAL_SHARE } from '../simulation/demand';
 import { useScenarioGeometry } from './Screen06ScenarioStudio';
 import { CONGESTION_CLASSES, SIGNAL_COLORS, SPEED_CLASSES, vehicleState } from '../app/trafficLayers';
 import { JUNCTION_DEFAULTS } from '../simulation/junctions';
+import FpsTest from '../app/FpsTest';
+import { PALETTE } from '../app/palette';
+import LiveCharts from '../app/LiveCharts';
+import { useSmoothVehicles } from '../app/vehicleMotion';
+
+// Kullanıcının araca verdiği rota kurulamadıysa nedeni
+const GUIDE_PROBLEMS = {
+  far: 'İşaretlediğiniz noktalardan biri yola uzak (60 m). Noktaları yolların üstüne koyun.',
+  gone: 'Araç bu arada varış noktasına ulaştı ya da ağdan çıktı.',
+  unreachable: 'Araç bu noktalardan birine ulaşamıyor (tek yön ya da kapalı yol). Başka nokta seçin.',
+  here: 'Araç zaten bu noktada. Daha ileride bir nokta seçin.',
+};
+const GUIDE_RGB = PALETTE.guide;
 import { PROFILE_LABELS, RESEARCH_PROFILE, applyProfile } from '../simulation/profiles';
 
 const ROUTING_LABELS = {
@@ -17,8 +31,21 @@ const ROUTING_LABELS = {
   static: 'Statik · serbest akış en kısa yol, ağa girişte bir kez',
 };
 
-function ModelSettingsDialog({ onClose, name, routing, profile }) {
+const SIGNAL_POLICY_LABELS = {
+  osm: 'Yalnız OSM’de işaretli ışıklar',
+  guess: 'OSM + akıllı kavşak tahmini (SUMO)',
+  none: 'Işıksız (yalnız öncelik kuralları)',
+};
+const SIGNAL_MODE_LABELS = {
+  fixed: 'Sabit süreli döngü',
+  actuated: 'Akıllı · kuyruk ve boşluk uyarlamalı',
+  greenWave: 'Yeşil dalga · koridor eşgüdümlü',
+};
+
+function ModelSettingsDialog({ onClose, name, settings, profile }) {
   const p = IDM_DEFAULTS, research = profile === 'research';
+  const routing = settings.routing, signalPolicy = settings.signalPolicy ?? 'osm', signalMode = settings.signalMode ?? 'actuated';
+  const signalCycle = settings.signalCycle ?? JUNCTION_DEFAULTS.cycle;
   return (
     <Dialog eyebrow="Simülasyon / model" title="Gelişmiş koşu ayarları" subtitle={`${name} · Araştırma protokolündeki başlangıç değerleri`} onClose={onClose}
       footer={<><span>Deneyler başlamadan önce parametreler dondurulur.</span><Button primary onClick={onClose}>Ayarları koru ve dön</Button></>}>
@@ -54,7 +81,7 @@ function ModelSettingsDialog({ onClose, name, routing, profile }) {
             <dt>Yeniden rotalama</dt><dd>{ROUTING_DEFAULTS.rerouteInterval} sn'de bir · algı farkı ±%{Math.round(ROUTING_DEFAULTS.perceptionNoise * 100)}</dd>
             <dt>Kenar süresi tahmini</dt><dd>Gözlenen hız · ~{ROUTING_DEFAULTS.adaptWindow} sn hareketli ortalama</dd>
             <dt>Şerit sayısı</dt><dd>OSM lanes etiketi; yoksa SUMO netconvert tür varsayılanı (otoyol/ana arter/birincil 2, diğerleri 1)</dd>
-            <dt>Sinyal</dt><dd>Yalnız OSM'de işaretli ışıklar · süreler varsayım: {JUNCTION_DEFAULTS.cycle} sn döngü, {JUNCTION_DEFAULTS.yellow} sn sarı, {JUNCTION_DEFAULTS.allRed} sn tüm-kırmızı</dd>
+            <dt>Sinyal</dt><dd>{SIGNAL_POLICY_LABELS[signalPolicy] ?? signalPolicy} · {SIGNAL_MODE_LABELS[signalMode] ?? signalMode} ({signalCycle} sn döngü, {JUNCTION_DEFAULTS.yellow} sn sarı, {JUNCTION_DEFAULTS.allRed} sn tüm-kırmızı{settings.protectedLeft ? ', korunmalı sola dönüş' : ''})</dd>
             <dt>Sinyalsiz kavşak</dt><dd>Ana yol önceliği; eş sınıfta sağdan gelen; sola dönen karşıdan gelene yol verir</dd>
             <dt>Yol verme</dt><dd>Kritik boşluk {fmt.dec(JUNCTION_DEFAULTS.criticalGap, 1)} sn · ardışık geçiş {fmt.dec(JUNCTION_DEFAULTS.followUp, 1)} sn</dd>
             </>}
@@ -62,7 +89,7 @@ function ModelSettingsDialog({ onClose, name, routing, profile }) {
         </section>
       </div>
       <div className="gs-protocol"><span>Fizik adımı<b>{fmt.dec(DT, 1)} sn</b></span><span>Rastgelelik<b>Mulberry32</b></span><span>Tekrar<b>{SEEDS.length} sabit tohum</b></span></div>
-      <Note>{research ? 'Önerideki sade model: sinyalizasyon, şerit değiştirme ve dinamik yeniden rotalama yoktur.' : <>Araç yola girerken en boş şeridi seçer, yol boyunca şerit değiştirmez. Sinyaller sabit sürelidir (uyarlamalı değil); dönüş şeritleri ve dönüş hızı modellenmez. Alan sınırında kesilen yollar dış giriş/çıkış kapısı sayılır.</>}</Note>
+      <Note>{research ? 'Önerideki sade model: sinyalizasyon, şerit değiştirme ve dinamik yeniden rotalama yoktur.' : <>Araç şeride dönüş yönüne göre girer, kavşakta dönüş hızıyla yavaşlar; yol boyunca şerit değiştirmez. Sinyal kontrolü sabit süreli, kuyruk/boşluk uyarlamalı veya koridor yeşil dalgası olarak seçilebilir. Alan sınırında kesilen yollar dış giriş/çıkış kapısı sayılır.</>}</Note>
     </Dialog>
   );
 }
@@ -74,9 +101,51 @@ export default function Screen07TrafficSim() {
   const [followId, setFollowId] = useState(null);
   const [showLegend, setShowLegend] = useState(false);
   const [showCongestion, setShowCongestion] = useState(true);
-  const followed = vehicleState(sim.frame, followId);
+  // Görünüm tercihleri yalnız çizimi değiştirir; simülasyon ve ölçümler aynı kalır
+  const [view3d, setView3d] = useState(false);
+  const [cameraCmd, setCameraCmd] = useState(null);
+  const [leftDrag, setLeftDrag] = useState('rotate'); // 3B'de sol tuşun işi
+  const [heightScale, setHeightScale] = useState(0.6); // 3B bina yüksekliği: kısaltınca yollar ve araçlar daha az örtülür
+  const turn = cmd => setCameraCmd({ id: Date.now(), ...cmd });
+  const [showTrails, setShowTrails] = useState(true);
+  const [showCharts, setShowCharts] = useState(true);
+  const [editingJunctions, setEditingJunctions] = useState(false);
+  const [selectedJunctionKey, setSelectedJunctionKey] = useState(null);
+  const smooth = useSmoothVehicles(sim.frame, { smooth: true, trailLength: 8 });
+  // Haritaya her karede aynı ağ nesnesi gitsin; yeni nesne yol ağını baştan hazırlatır
+  const mapNetwork = useMemo(() => (sim.network ? (showCongestion ? sim.network : { ...sim.network, hideCongestion: true }) : null), [sim.network, showCongestion]);
+  const followed = vehicleState(smooth.frame, followId);
+  // Rota verme: takip edilen araç için haritada sırayla tıklanan noktalar (sonuncusu varış)
+  const [guiding, setGuiding] = useState(false);
+  const [guidePts, setGuidePts] = useState([]);
+  const [resume, setResume] = useState(false);
+  const { guided, guide, clearGuided, play: simPlay } = sim, notify = ws.notify;
+  const startGuide = () => {
+    const wasPlaying = sim.status === 'playing';
+    if (wasPlaying) sim.pause(); // nokta seçerken araç ilerlemesin
+    setResume(wasPlaying); setGuidePts([]); setGuiding(true);
+  };
+  const cancelGuide = () => { setGuiding(false); setGuidePts([]); if (resume) simPlay(); setResume(false); };
+  const applyGuide = () => { guide(followId, guidePts); setGuiding(false); };
+  // Motorun cevabı: başarılıysa rota çizilir ve oynatma sürer; değilse neden bildirilir
+  useEffect(() => {
+    if (!guided) return;
+    if (guided.ok) { notify(`Araç #${guided.vid} verdiğiniz rotayla gidiyor (mor çizgi).`); setGuidePts([]); }
+    else { notify(GUIDE_PROBLEMS[guided.reason] ?? 'Rota verilemedi.', 'error'); if (guided.reason !== 'gone') setGuiding(true); }
+    if (resume && guided.ok) { simPlay(); setResume(false); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guided?.at]);
+  const guidedPath = guided?.ok && guided.vid === followId ? guided.path : null;
+  const overlayLayers = useMemo(() => {
+    const out = [];
+    if (guidedPath) out.push(new PathLayer({ id: 'guided-route', data: [guidedPath], getPath: d => d, getColor: [...GUIDE_RGB, 210], getWidth: 4, widthUnits: 'pixels', capRounded: true, jointRounded: true }));
+    if (guidePts.length) out.push(new ScatterplotLayer({ id: 'guide-points', data: guidePts.map((p, i) => ({ p, last: i === guidePts.length - 1 })), getPosition: d => d.p,
+      getRadius: d => (d.last ? 8 : 6), radiusUnits: 'pixels', getFillColor: d => (d.last ? [255, 255, 255, 255] : [...GUIDE_RGB, 255]), getLineColor: [...GUIDE_RGB, 255], lineWidthMinPixels: 2, stroked: true,
+      updateTriggers: { getRadius: guidePts.length, getFillColor: guidePts.length } }));
+    return out;
+  }, [guidedPath, guidePts]);
   const endFollow = reason => {
-    setFollowId(null);
+    setFollowId(null); setGuiding(false); setGuidePts([]); clearGuided();
     if (reason === 'arrived') ws.notify('Takip edilen araç varış noktasına ulaştı ya da ağdan çıktı.');
   };
   const followRandom = () => {
@@ -90,6 +159,27 @@ export default function Screen07TrafficSim() {
   const { closure, connector } = useScenarioGeometry();
   const live = sim.live, report = sim.report, s = applyProfile(sim.settings), research = s.profile === 'research';
   const name = ws.transfer ? `${ws.transfer.regionName} / ${ws.transfer.id}` : `${ws.regionName} · tüm alan`;
+  const jxCounts = live?.junctionCounts ?? report?.junctions;
+  const overrides = s.signalOverrides ?? {};
+  const overrideCount = Object.keys(overrides).length;
+  const hasSignals = (jxCounts?.signal ?? 0) > 0 || (s.signalPolicy ?? 'osm') !== 'none' || overrideCount > 0;
+  const allJunctions = useMemo(() => sim.network?.junctions ?? [], [sim.network?.junctions]);
+  const selectedJunction = selectedJunctionKey
+    ? allJunctions.find(j => (j.clusterKey ?? j.key) === selectedJunctionKey || j.key === selectedJunctionKey) ?? null
+    : null;
+  const selectedTiming = useMemo(() => {
+    if (!selectedJunction || selectedJunction.type !== 'signal') return null;
+    const sigList = allJunctions.filter(j => j.type === 'signal');
+    const idx = sigList.findIndex(j => j.id === selectedJunction.id);
+    const buf = sim.frame?.signalTiming;
+    if (idx < 0 || !buf || buf.length < (idx + 1) * 4) return null;
+    return { phase: buf[idx * 4], state: buf[idx * 4 + 1], remainingS: buf[idx * 4 + 2], queue: buf[idx * 4 + 3] };
+  }, [selectedJunction, allJunctions, sim.frame?.signalTiming]);
+  const setJunctionOverride = (key, value) => {
+    const next = { ...overrides };
+    if (value == null) delete next[key]; else next[key] = value;
+    sim.configure({ signalOverrides: next });
+  };
 
   if (ws.simRoads.length < 2) {
     return <Panel><Empty action={<Button primary onClick={() => ws.setScreen(2)}>Haritada alan seç →</Button>}>Simülasyon için önce bir alanı analiz edip simülasyona aktarın.</Empty></Panel>;
@@ -124,22 +214,57 @@ export default function Screen07TrafficSim() {
         <div>
           <div className="gs-mapframe sim">
             <GeoMap variant="traffic" area={ws.transfer?.marginM ? ws.transfer.ring : undefined} buildings={ws.simBuildings} roads={ws.simRoads} highlight={highlight} pickable={false}
-              vehicles={['playing', 'paused'].includes(sim.status) || t > 0 ? sim.frame : null} network={sim.network ? (showCongestion ? sim.network : { ...sim.network, hideCongestion: true }) : null}
-              followId={followId} onFollowEnd={endFollow} onClick={info => { if (info.object?.vid != null) setFollowId(info.object.vid); }}
+              vehicles={['playing', 'paused'].includes(sim.status) || t > 0 ? smooth.frame : sim.frame} view3d={view3d} cameraCmd={cameraCmd} heightScale={heightScale} leftDrag={leftDrag} trails={showTrails ? smooth.trails : null} network={mapNetwork}
+              followId={followId} onFollowEnd={endFollow} overlayLayers={overlayLayers} cursor={guiding ? 'crosshair' : editingJunctions ? 'pointer' : undefined}
+              editingJunctions={!research && s.junctionControl === 'rules' && editingJunctions} selectedJunctionKey={selectedJunctionKey}
+              onClick={info => {
+                if (guiding) { if (info.coordinate) setGuidePts(p => [...p, [info.coordinate[0], info.coordinate[1]]]); return; }
+                if (info.object?.isSignalHead && info.object.key) { setSelectedJunctionKey(info.object.key); return; }
+                if (info.object?.isJunctionMarker) { const j = info.object.junction; setSelectedJunctionKey(j.clusterKey ?? j.key); return; }
+                if (info.object?.vid != null) { setFollowId(info.object.vid); clearGuided(); return; }
+                if (selectedJunctionKey && !info.object) setSelectedJunctionKey(null);
+              }}
               fitBounds={ws.transfer?.bounds ?? boundsOfFeatures(ws.simRoads)}>
               <div className="gs-mapoverlay">
-                <Pill tone={inWarmup ? 'amber' : undefined}>{inWarmup ? 'Isınma' : finished ? 'Tamamlandı' : 'Ölçüm'} · {fmt.clock(t)} / {fmt.clock(total)}</Pill>
+                <Pill tone={inWarmup ? 'amber' : undefined}>{running && <i className="gs-livedot" />}{inWarmup ? 'Isınma' : finished ? 'Tamamlandı' : 'Ölçüm'} · {fmt.clock(t)} / {fmt.clock(total)}</Pill>
                 <span>{ws.transfer ? `${ws.transfer.id} sınırı${ws.transfer.marginM ? ` + ${ws.transfer.marginM} m bağlantı yolu` : ''}` : 'Tüm alan'} · {s.scenario}</span>
-                <button type="button" className="gs-linkbtn" style={{ marginLeft: 8, fontSize: 11, color: '#cfe7ec' }} onClick={() => setShowCongestion(v => !v)}>{showCongestion ? 'Yoğunluk: Açık' : 'Yoğunluk: Kapalı'}</button>
-                <button type="button" className="gs-linkbtn" style={{ marginLeft: 8, fontSize: 11, color: '#cfe7ec' }} onClick={() => setShowLegend(v => !v)}>{showLegend ? 'Lejantı gizle' : 'Lejant'}</button>
               </div>
+              <div className="gs-maptoolbar" role="toolbar" aria-label="Görünüm">
+                <div className="gs-maptoggle">
+                  <button type="button" className={!view3d ? 'on' : ''} aria-pressed={!view3d} onClick={() => setView3d(false)}>2B</button>
+                  <button type="button" className={view3d ? 'on' : ''} aria-pressed={view3d} onClick={() => setView3d(true)}>3B</button>
+                </div>
+                <div className="gs-maptoggle">
+                  <button type="button" title="Sola döndür (30°)" aria-label="Sola döndür" onClick={() => turn({ rotate: -30 })}>⟲</button>
+                  <button type="button" title="Kuzeye çevir" aria-label="Kuzeye çevir" onClick={() => turn({ north: true })}>N</button>
+                  <button type="button" title="Sağa döndür (30°)" aria-label="Sağa döndür" onClick={() => turn({ rotate: 30 })}>⟳</button>
+                </div>
+                {view3d && <div className="gs-maptoggle" title="Sol fare tuşunun işi: döndür/eğ ya da kaydır. Sağ tuş öteki işi yapar.">
+                  <button type="button" className={leftDrag === 'rotate' ? 'on' : ''} aria-pressed={leftDrag === 'rotate'} onClick={() => setLeftDrag('rotate')}>↻ Döndür</button>
+                  <button type="button" className={leftDrag === 'pan' ? 'on' : ''} aria-pressed={leftDrag === 'pan'} onClick={() => setLeftDrag('pan')}>✥ Kaydır</button>
+                </div>}
+                {view3d && <div className="gs-maptoggle" title="Bina yüksekliği: kısaltınca yollar ve araçlar daha az örtülür">
+                  {[[0.3, 'Bina %30'], [0.6, '%60'], [1, '%100']].map(([v, l]) => (
+                    <button key={v} type="button" className={heightScale === v ? 'on' : ''} aria-pressed={heightScale === v} onClick={() => setHeightScale(v)}>{l}</button>
+                  ))}
+                </div>}
+                <button type="button" className={showTrails ? 'on' : ''} aria-pressed={showTrails} onClick={() => setShowTrails(v => !v)}>İzler</button>
+                <button type="button" className={showCongestion ? 'on' : ''} aria-pressed={showCongestion} onClick={() => setShowCongestion(v => !v)}>Yoğunluk</button>
+                {!research && s.junctionControl === 'rules' && (
+                  <button type="button" className={editingJunctions ? 'on' : ''} aria-pressed={editingJunctions} title="Haritada kavşaklara tıklayıp trafik ışığı ekleyin veya inceleyin" onClick={() => setEditingJunctions(v => !v)}>Kavşaklar</button>
+                )}
+                <button type="button" className={showCharts ? 'on' : ''} aria-pressed={showCharts} onClick={() => setShowCharts(v => !v)}>Grafik</button>
+                <button type="button" className={showLegend ? 'on' : ''} aria-pressed={showLegend} onClick={() => setShowLegend(v => !v)}>Lejant</button>
+              </div>
+              <div className="gs-maptip">{view3d ? (leftDrag === 'rotate' ? 'Sol sürükle: döndür ve eğ · Sağ sürükle: kaydır · Tekerlek: yakınlaş' : 'Sol sürükle: kaydır · Sağ sürükle: döndür ve eğ · Tekerlek: yakınlaş') : 'Sol sürükle: kaydır · Sağ sürükle ya da ⟲ ⟳: döndür · Tekerlek: yakınlaş'}</div>
+              {showCharts && (t > 0 || running) && <LiveCharts live={live} frame={sim.frame} />}
               {showLegend && <div className="gs-densitylegend vehicles">
                 <b>Yolda (dur çizgisinden geriye)</b>
                 {CONGESTION_CLASSES.map(c => <span key={c.label}><i style={{ background: `rgb(${c.rgb.join(',')})` }} />{c.label}</span>)}
                 <b>Araç hızı</b>
                 {SPEED_CLASSES.map(c => <span key={c.label}><i style={{ background: `rgb(${c.rgb.join(',')})` }} />{c.label}</span>)}
                 {sim.network?.signals?.length > 0 && <>
-                  <b>Trafik ışığı</b>
+                  <b>Trafik ışığı & dur çizgisi</b>
                   <span><i style={{ background: `rgb(${SIGNAL_COLORS[2].join(',')})`, borderRadius: '50%' }} />Yeşil</span>
                   <span><i style={{ background: `rgb(${SIGNAL_COLORS[1].join(',')})`, borderRadius: '50%' }} />Sarı</span>
                   <span><i style={{ background: `rgb(${SIGNAL_COLORS[0].join(',')})`, borderRadius: '50%' }} />Kırmızı</span>
@@ -148,19 +273,63 @@ export default function Screen07TrafficSim() {
                   <b>Üst geçit</b>
                   <span><i style={{ background: 'rgb(58,72,79)', outline: '1.5px solid rgb(176,194,200)' }} />Açık kenarlı, gölgeli yol: köprü (alttaki araç görünmez)</span>
                 </>}
+                {view3d && <>
+                  <b>3B görünüm</b>
+                  <span><i style={{ background: 'rgb(92,118,130)' }} />Koyu bina: yüksekliği veride var</span>
+                  <span><i style={{ background: 'rgb(138,152,158)' }} />Açık bina: yüksekliği bilinmiyor, 3 kat çizildi</span>
+                  <span>Binanın arkasında kalan araç gizlenir; görmek için bina yüksekliğini kısaltın ya da aracı takip edin (çevresindeki binalar alçalır).</span>
+                </>}
+                {showTrails && <><b>İz</b><span>Aracın arkasındaki solan çizgi: son ~1 sn'de geçtiği yol, hız renginde</span></>}
                 <small>Kırmızı stop lambası: duran araç · Takip için araca tıklayın</small>
               </div>}
+              {guiding && <div className="gs-maphint">Aracın geçmesini istediğiniz yerlere sırayla tıklayın; son nokta varış noktasıdır · {guidePts.length} nokta</div>}
               {followed && (
                 <div className="gs-followcard">
-                  <b>Araç #{followed.id} takipte</b>
+                  <b>Araç #{followed.id} takipte{guidedPath ? ' · sizin rotanızda' : ''}</b>
                   <span>{Math.round(followed.v * 3.6)} km/sa · {followed.v < 0.5 ? 'duruyor' : followed.v < 2 ? 'kuyrukta ilerliyor' : 'hareket halinde'}</span>
-                  <button type="button" className="gs-linkbtn" onClick={() => setFollowId(null)}>Takibi bırak</button>
+                  {!guiding ? <>
+                    <button type="button" className="gs-linkbtn" onClick={startGuide}>{guidedPath ? 'Rotayı değiştir' : 'Rota ver'}</button>
+                    <button type="button" className="gs-linkbtn" onClick={() => { setFollowId(null); clearGuided(); }}>Takibi bırak</button>
+                  </> : <>
+                    <button type="button" className="gs-linkbtn" disabled={!guidePts.length} onClick={applyGuide}>Rotayı uygula</button>
+                    <button type="button" className="gs-linkbtn" disabled={!guidePts.length} onClick={() => setGuidePts(p => p.slice(0, -1))}>Son noktayı sil</button>
+                    <button type="button" className="gs-linkbtn" onClick={cancelGuide}>İptal</button>
+                  </>}
+                </div>
+              )}
+              {selectedJunction && !research && s.junctionControl === 'rules' && (
+                <div className="gs-followcard" style={{ top: followed ? 176 : 56 }}>
+                  <b>
+                    {selectedJunction.type === 'signal'
+                      ? `Sinyalli kavşak (${selectedJunction.source === 'osm' ? 'OSM' : selectedJunction.source === 'guess' ? 'Tahmin' : 'Elle'})`
+                      : selectedJunction.type === 'priority' ? 'Ana-tali kavşak' : 'Eşit kavşak (sağdan gelen)'}
+                  </b>
+                  {selectedJunction.type === 'signal' && selectedTiming ? (
+                    <span>
+                      <i style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', marginRight: 6, background: `rgb(${SIGNAL_COLORS[selectedTiming.state]?.join(',') ?? '232,64,52'})` }} />
+                      Faz {selectedTiming.phase + 1}/{selectedJunction.phases?.length ?? 2} · {selectedTiming.state === 2 ? 'Yeşil' : selectedTiming.state === 1 ? 'Sarı' : 'Kırmızı'} ({fmt.dec(selectedTiming.remainingS, 1)} sn) · Kuyruk: {Math.round(selectedTiming.queue)} araç
+                    </span>
+                  ) : (
+                    <span>{selectedJunction.approaches} yaklaşım · Işık yok</span>
+                  )}
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    {selectedJunction.type === 'signal' ? (
+                      <button type="button" className="gs-linkbtn" onClick={() => setJunctionOverride(selectedJunction.clusterKey ?? selectedJunction.key, 'unsignalized')}>× Işığı kaldır</button>
+                    ) : (
+                      <button type="button" className="gs-linkbtn" onClick={() => setJunctionOverride(selectedJunction.clusterKey ?? selectedJunction.key, 'signal')}>+ Trafik ışığı ekle</button>
+                    )}
+                    {overrides[selectedJunction.clusterKey ?? selectedJunction.key] && (
+                      <button type="button" className="gs-linkbtn" onClick={() => setJunctionOverride(selectedJunction.clusterKey ?? selectedJunction.key, null)}>↺ Otomatiğe dön</button>
+                    )}
+                    <button type="button" className="gs-linkbtn" onClick={() => setSelectedJunctionKey(null)}>Kapat</button>
+                  </div>
                 </div>
               )}
               {sim.status === 'building' && <div className="gs-mapempty">Yol grafı ve talep kuruluyor…</div>}
               {sim.status === 'error' && <div className="gs-mapempty"><div className="gs-note error">{sim.error}</div></div>}
             </GeoMap>
           </div>
+          <div className="gs-buttonrow" style={{ alignItems: 'center' }}><FpsTest sim={sim} areaName={name} notify={ws.notify} drawing={`tüm araçlar · ${view3d ? '3B' : '2B'}${showTrails ? ' · izli' : ''} · yumuşatma açık`} /></div>
           <div className="gs-player">
             <Button primary={!running} disabled={!report || sim.status === 'error' || (finished && !running)} onClick={running ? sim.pause : sim.play}>
               {running ? '❚❚ Duraklat' : t > 0 ? '▶ Sürdür' : '▶ Başlat'}
@@ -217,6 +386,44 @@ export default function Screen07TrafficSim() {
                 <option value="rules">Sinyal + öncelik kuralları</option><option value="simple">Basit geçiş kapısı (eski model)</option>
               </select>
             </Field>
+            {!research && s.junctionControl === 'rules' && (
+              <>
+                <Field label="Trafik ışığı kaynağı">
+                  <select className="gs-input" value={s.signalPolicy ?? 'guess'} onChange={e => sim.configure({ signalPolicy: e.target.value })}>
+                    <option value="guess">OSM + Akıllı kavşak tahmini (SUMO)</option>
+                    <option value="osm">Yalnız OSM’de işaretli ışıklar</option>
+                    <option value="none">Işıksız (yalnız öncelik kuralı)</option>
+                  </select>
+                </Field>
+                {jxCounts && jxCounts.signal === 0 && (
+                  <Note>Bu bölgede henüz ışıklı kavşak yok. Üstteki <b>Kavşaklar</b> düğmesine basıp haritada istediğiniz kavşağa tıklayarak ışık ekleyebilirsiniz.</Note>
+                )}
+                <Field label="Sinyal kontrolü">
+                  <select className="gs-input" disabled={!hasSignals} value={s.signalMode ?? 'actuated'} onChange={e => sim.configure({ signalMode: e.target.value })}>
+                    <option value="fixed">Sabit süreli döngü</option>
+                    <option value="actuated">Akıllı · kuyruk/boşluk uyarlamalı</option>
+                    <option value="greenWave">Yeşil dalga · koridor eşgüdümü</option>
+                  </select>
+                </Field>
+                <Field label="Sinyal döngü süresi">
+                  <select className="gs-input" disabled={!hasSignals} value={s.signalCycle ?? 60} onChange={e => sim.configure({ signalCycle: Number(e.target.value) })}>
+                    <option value={60}>60 sn · kısa çevrim</option>
+                    <option value={90}>90 sn · standart</option>
+                    <option value={120}>120 sn · uzun arter</option>
+                  </select>
+                </Field>
+                <label className="gs-checkbox" style={{ padding: '4px 0 8px' }}>
+                  <input type="checkbox" disabled={!hasSignals} checked={!!s.protectedLeft} onChange={e => sim.configure({ protectedLeft: e.target.checked })} />
+                  <span>Çok şeritli yolda korunmalı sola dönüş fazı</span>
+                </label>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+                  <Button small onClick={() => setEditingJunctions(v => !v)}>{editingJunctions ? 'Kavşak seçimini kapat' : 'Haritada kavşak seç / ışık ekle'}</Button>
+                  {overrideCount > 0 && (
+                    <Button small onClick={() => { sim.configure({ signalOverrides: {} }); setSelectedJunctionKey(null); }}>El ayarlarını sıfırla ({overrideCount})</Button>
+                  )}
+                </div>
+              </>
+            )}
             <Detail label="Isınma">{WARMUP_S} sn</Detail>
             <Detail label="Ölçüm">{MEASURE_S} sn</Detail>
             <Detail label="Toplam süre">{total} sn</Detail>
@@ -228,8 +435,8 @@ export default function Screen07TrafficSim() {
             <Detail label="Şerit">{report?.graph?.laneKm != null
               ? `ort. ${fmt.dec(report.graph.meanLanes, 2)} şerit/yön · ${fmt.int(report.graph.multiLaneEdges)} çok şeritli kenar · etiketten ${fmt.pct(report.graph.laneTagShare)}`
               : '—'}</Detail>
-            <Detail label="Kavşaklar">{report?.junctions
-              ? `${fmt.int(report.junctions.signal)} sinyalli${report.junctions.signalOsm ? ` (${fmt.int(report.junctions.signalOsm)} OSM)` : ''} · ${fmt.int(report.junctions.priority)} ana-tali · ${fmt.int(report.junctions.equal)} sağdan gelen`
+            <Detail label="Kavşaklar">{jxCounts
+              ? `${fmt.int(jxCounts.signal)} sinyalli${jxCounts.signal ? ` (${[jxCounts.signalOsm ? `${jxCounts.signalOsm} OSM` : '', jxCounts.signalGuess ? `${jxCounts.signalGuess} tahmin` : '', jxCounts.signalManual ? `${jxCounts.signalManual} elle` : ''].filter(Boolean).join(', ')})` : ''} · ${fmt.int(jxCounts.priority)} ana-tali · ${fmt.int(jxCounts.equal)} sağdan gelen`
               : '—'}</Detail>
             <Detail label="Ani durma">{live?.hardStops != null ? `${fmt.int(live.hardStops)} · yolculukların ${fmt.pct(live.entered ? live.hardStops / live.entered : 0)}` : '—'}</Detail>
             <Detail label="Dış bağlantı kapısı">{report ? `${fmt.int(report.graph.entryGateways ?? 0)} giriş / ${fmt.int(report.graph.exitGateways ?? 0)} çıkış` : '—'}</Detail>
@@ -242,7 +449,7 @@ export default function Screen07TrafficSim() {
           </Panel>
         </div>
       </div>
-      {dialog && <ModelSettingsDialog name={name} routing={s.routing} profile={s.profile} onClose={() => setDialog(false)} />}
+      {dialog && <ModelSettingsDialog name={name} settings={s} profile={s.profile} onClose={() => setDialog(false)} />}
     </>
   );
 }

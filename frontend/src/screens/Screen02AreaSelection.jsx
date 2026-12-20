@@ -3,7 +3,7 @@ import { useWorkspace } from '../app/WorkspaceContext';
 import GeoMap from '../app/GeoMap';
 import { Button, Detail, Field, Legend, Note, Pill, Segment } from '../app/ui';
 import { SOURCE_STYLES, fmt } from '../app/constants';
-import { ringAreaKm2 } from '../app/geometry';
+import { ringAreaKm2, zoomForKm } from '../app/geometry';
 
 const css = rgb => `rgb(${rgb.join(',')})`;
 
@@ -12,8 +12,9 @@ function LocationPanel() {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [open, setOpen] = useState(false);
-  const [coords, setCoords] = useState('');
-  const [zoom, setZoom] = useState(17);
+  // null: kullanıcı yazmadı, alan haritanın anlık merkezini gösterir (gerçek metin; seçilip kopyalanabilir)
+  const [coords, setCoords] = useState(null);
+  const [zoomMode, setZoom] = useState(17); // sayı (yakınlaştırma) ya da 'km2' (2×2 km kutu)
   const boxRef = useRef(null);
 
   useEffect(() => {
@@ -33,19 +34,19 @@ function LocationPanel() {
   const center = `${ws.viewState.latitude.toFixed(6)}, ${ws.viewState.longitude.toFixed(6)}`;
   const pick = item => {
     setQuery(item.name); setOpen(false);
-    ws.analyze({ lat: item.lat, lon: item.lon, zoom: item.zoom || zoom, name: item.name });
+    ws.analyze({ lat: item.lat, lon: item.lon, zoom: zoomMode === 'km2' ? zoomForKm(item.lat, 2) : (item.zoom || zoomMode), name: item.name });
   };
   const analyzeHere = () => {
-    const raw = coords.trim();
+    const raw = (coords ?? '').trim();
     if (raw) {
       const parts = raw.replace(';', ',').split(',').map(s => s.trim()).filter(Boolean);
       const [lat, lon] = parts.map(Number);
       if (parts.length !== 2 || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85 || Math.abs(lon) > 180) {
         ws.notify('Geçerli bir koordinat girin: enlem −85..85, boylam −180..180 (ör. "41.0317, 28.9476").', 'error'); return;
       }
-      ws.analyze({ lat, lon, zoom, name: `${lat.toFixed(4)}, ${lon.toFixed(4)}` });
-      setCoords('');
-    } else ws.analyze({ zoom });
+      ws.analyze({ lat, lon, zoom: zoomMode === 'km2' ? zoomForKm(lat, 2) : zoomMode, name: `${lat.toFixed(4)}, ${lon.toFixed(4)}` });
+      setCoords(null);
+    } else ws.analyze({ zoom: zoomMode === 'km2' ? zoomForKm(ws.viewState.latitude, 2) : zoomMode });
   };
 
   return (
@@ -53,7 +54,7 @@ function LocationPanel() {
       <div className="gs-panelhead"><h3>Bölge & konum</h3></div>
       <div ref={boxRef} style={{ position: 'relative' }}>
         <Field label="Konum ara">
-          <input className="gs-input" value={query} placeholder="Fatih, Balat, İstanbul" onChange={e => setQuery(e.target.value)}
+          <input className="gs-input" value={query} onChange={e => setQuery(e.target.value)}
             onFocus={() => results.length && setOpen(true)}
             onKeyDown={e => { if (e.key === 'Enter' && results[0]) pick(results[0]); }} />
         </Field>
@@ -64,11 +65,13 @@ function LocationPanel() {
         )}
       </div>
       <Field label="Merkez koordinatı">
-        <input className="gs-input" value={coords} placeholder={center} onChange={e => setCoords(e.target.value)}
+        <input className="gs-input" value={coords ?? center} spellCheck={false}
+          onFocus={e => e.target.select()} onChange={e => setCoords(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') analyzeHere(); }} />
       </Field>
       <Field label="Yakınlaştırma">
-        <select className="gs-input" value={zoom} onChange={e => setZoom(Number(e.target.value))}>
+        <select className="gs-input" value={zoomMode} onChange={e => setZoom(e.target.value === 'km2' ? 'km2' : Number(e.target.value))}>
+          <option value="km2">Çok uzak · 2×2 km</option>
           <option value={16}>Uzak · geniş alan (~1,2 km)</option>
           <option value={17}>Orta · mahalle (~600 m)</option>
           <option value={18}>Yakın · sokak (~300 m)</option>
@@ -81,7 +84,11 @@ function LocationPanel() {
       <Segment value={ws.selectionActive ? ws.selectionTool : ''} onChange={tool => ws.startSelection(tool)}
         options={[{ value: 'rectangle', label: '▧ Dikdörtgen' }, { value: 'polygon', label: '◇ Poligon' }]} />
       <p style={{ fontSize: 11, marginTop: 12 }} className="gs-muted">Simülasyona taşımak istediğin alanı sınırlandır.</p>
-      <Button small onClick={ws.selectView} disabled={!ws.geoJson}>Görünen alanı seç</Button>
+      {/* İki düğme yan yana: dar panelde alt alta sığmayıp kaydırma alanının dışında kalıyordu */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+        <Button small onClick={ws.selectView} disabled={!ws.geoJson}>Görünen alan</Button>
+        <Button small onClick={() => ws.selectSquareKm(2)} disabled={!ws.geoJson}>2×2 km kare</Button>
+      </div>
       <Legend items={[[SOURCE_STYLES.osm.label, css(SOURCE_STYLES.osm.rgb)], [SOURCE_STYLES.ai.label, css(SOURCE_STYLES.ai.rgb)], ['Yol ağı', '#ffb35c']]} />
     </section>
   );
@@ -121,7 +128,7 @@ function SelectedAreaPanel() {
       {savedHere ? <Note>Bu alan "{ws.editor.region.name}" adıyla kayıtlı · sürüm {fmt.version(ws.editor.region.revision)}. Değişiklikleri düzenleyicide yeni sürüm olarak kaydedebilirsiniz.</Note> : (
         <>
           <Field label="Çalışma alanı adı">
-            <input className="gs-input" value={saveName} placeholder={`${regionShort} çalışma alanı`} maxLength={160}
+            <input className="gs-input" value={saveName} maxLength={160}
               onChange={ev => setSaveName(ev.target.value)} />
           </Field>
           <Button block disabled={ws.editor.busy || busyAnalysis || ws.editor.dirty}

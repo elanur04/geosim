@@ -37,11 +37,17 @@ export default function Screen09Experiments() {
     return rows;
   }, [batch.runs, running, osmBatch.runs.length, osmBatch.status, osmRunning, floorsBatch.runs.length, floorsBatch.status, floorsRunning]);
 
+  // Simülasyon hazırsa, kullanıcının kurmadığı senaryolar koşulmayacak; bunu açıkça göster
+  const built = ws.sim.report?.scenarios;
+  const missing = built ? ['S1', 'S2'].filter(s => !built[s] && !batch.runs.some(r => r.scenario === s)) : [];
   const savePlan = () => downloadFile('deney-plani.json', JSON.stringify({
     created_at: new Date().toISOString(), window: windowName, inputs, area: ws.transfer ? { id: ws.transfer.id, region: ws.transfer.regionName, revision: ws.transfer.revision, ring: ws.transfer.ring } : null,
     scenarios: SCEN, densities: STUDY_DENSITIES, seeds: SEEDS, warmup_s: WARMUP_S, measure_s: MEASURE_S,
-    closure_way: ws.sim.settings.closeWayId ?? `otomatik öneri ${(ws.sim.settings.closureRank ?? 0) + 1}. aday (ana arter olmayan, ağı bölmeyen, en çok kullanılan sokak parçası)`,
-    connector_choice: `otomatik öneri ${(ws.sim.settings.connectorRank ?? 0) + 1}. aday (binadan geçmeyen, yolu kesmeyen kısayol)`,
+    // S1 / S2'yi kullanıcı haritada kurar; kurulmamışsa o senaryo koşulmaz
+    closure_way: ws.sim.settings.closeAt ? { chosen_by: 'kullanıcı', way: ws.sim.settings.closeAt.wayId, clicked_at: ws.sim.settings.closeAt.lonLat, block: ws.sim.report?.scenarios?.S1?.closure?.id ?? null }
+      : ws.sim.settings.closeWayId ?? 'tanımlanmadı (S1 koşulmaz)',
+    connector_choice: ws.sim.settings.connector ? { chosen_by: 'kullanıcı', from: ws.sim.report?.scenarios?.S2?.connector?.fromLonLat ?? ws.sim.settings.connector.fromLonLat, to: ws.sim.report?.scenarios?.S2?.connector?.toLonLat ?? ws.sim.settings.connector.toLonLat }
+      : 'tanımlanmadı (S2 koşulmaz)',
     arms: { main: 90, osm_only_S0: 30, floors_one_S0: 30 },
   }, null, 2), 'application/json');
 
@@ -68,7 +74,7 @@ export default function Screen09Experiments() {
                     return (
                       <div key={d} className={`gs-matrixcell ${cls}`}>
                         <strong>{n} / {SEEDS.length}</strong>
-                        <small>{n >= SEEDS.length ? 'Tamamlandı' : n > 0 ? 'Devam ediyor' : 'Kuyrukta'}</small>
+                        <small>{n >= SEEDS.length ? 'Tamamlandı' : n > 0 ? 'Devam ediyor' : missing.includes(s) ? 'Kurulmadı' : 'Kuyrukta'}</small>
                       </div>
                     );
                   })}
@@ -110,8 +116,12 @@ export default function Screen09Experiments() {
           <Detail label="Süre / koşu">{WARMUP_S} + {MEASURE_S} sn</Detail>
           <Detail label="Sabit tohum sayısı">{SEEDS.length}</Detail>
           <Detail label="Talep düzeyleri">{Object.values(STUDY_DENSITIES).map(v => fmt.dec(v, 3)).join(' / ')}</Detail>
-          <Detail label="S1 / S2 geometrisi">Deney öncesi sabitlenir</Detail>
+          <Detail label="S1 / S2 geometrisi">{`${ws.sim.report?.scenarios?.S1 ? 'S1 seçildi' : 'S1 seçilmedi'} · ${ws.sim.report?.scenarios?.S2 ? 'S2 çizildi' : 'S2 çizilmedi'} (06 Senaryo ekranında)`}</Detail>
           {!scientific && <Note tone="warning">{ws.scientificIssues?.[0] ?? 'Bilimsel deney için özgün OSM ve tam arşiv gerekli.'} Keşifsel koşu için "Keşifsel · pencere dışı" seçebilirsiniz.</Note>}
+          {missing.length > 0 && (
+            <Note tone="warning">{missing.join(' ve ')} kurulmadı, bu haliyle koşulmaz. 90 koşunun tamamı için Senaryo ekranında bir sokak kapatın ve yeni yol çizin.{' '}
+              <button type="button" className="gs-button small" onClick={() => ws.setScreen(6)}>Senaryo ekranını aç</button></Note>
+          )}
           <div className="gs-buttonrow">
             <Button onClick={savePlan}>Deney planını kaydet</Button>
             <Button disabled={osmRunning || ws.simRoads.length < 2 || blockedByScientific}

@@ -35,6 +35,22 @@ export function buildingSource(properties) {
   return 'ai';
 }
 
+// Mapbox uydu görüntüsü, Styles API karoları üzerinden: 'mapbox://styles/mapbox/satellite-v9' stilinin kullandığı
+// Raster Tiles API (v4/mapbox.satellite) bu hesapta 429 ile reddediliyor, Styles API karoları aynı görüntüyü veriyor.
+// Backend'in analiz için aldığı statik görüntüyle aynı kaynak, yani binalarla aynı hizada.
+export const MAPBOX_SATELLITE_STYLE = {
+  version: 8,
+  sources: {
+    mapbox: {
+      type: 'raster',
+      tiles: [`https://api.mapbox.com/styles/v1/mapbox/satellite-v9/tiles/256/{z}/{x}/{y}@2x?access_token=${MAPBOX_TOKEN}`],
+      tileSize: 256, maxzoom: 21,
+      attribution: '© Mapbox © Maxar',
+    },
+  },
+  layers: [{ id: 'mapbox-satellite', type: 'raster', source: 'mapbox' }],
+};
+
 export const ESRI_SATELLITE_STYLE = {
   version: 8,
   sources: {

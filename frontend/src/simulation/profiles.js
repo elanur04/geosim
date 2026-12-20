@@ -22,6 +22,8 @@ export function applyProfile(settings = {}) {
 // Motor seçenekleri (yalnız verilenler; gerisi motor varsayılanı)
 export function simulationOptions(settings = {}) {
   const s = applyProfile(settings), out = {};
-  for (const k of ['routing', 'junctionControl', 'externalShare', 'nodeHeadway', 'turnSpeeds']) if (s[k] != null) out[k] = s[k];
+  for (const k of ['routing', 'junctionControl', 'externalShare', 'nodeHeadway', 'turnSpeeds', 'signalPolicy', 'tlsGuess', 'signalMode', 'signalCycle', 'protectedLeft', 'signalOverrides']) {
+    if (s[k] != null) out[k] = s[k];
+  }
   return out;
 }

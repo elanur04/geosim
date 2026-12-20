@@ -53,3 +53,8 @@ backend/models/*.onnx.data
 
 # Safe configuration templates
 !**/.env.example
+
+# Gecici ciktilar ve deneysel model agirliklari
+/tmp/
+/output/
+backend/models/experimental/

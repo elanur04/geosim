@@ -97,8 +97,12 @@ def parse_osm(data, bounds):
     member_ids = set()
     # Trafik ışığı düğümleri (highway=traffic_signals): yol özelliğine düğüm kimliği listesi olarak eklenir;
     # simülasyon bunları kavşak sinyali olarak kullanır.
+    # Sinyalli yaya geçidi (crossing=traffic_signals) ışıklı kavşakların önemli bir kısmında tek işarettir.
+    def _is_signal(tags):
+        return tags.get("highway") == "traffic_signals" or tags.get("crossing") == "traffic_signals" \
+            or tags.get("crossing:signals") == "yes"
     signal_ids = {el["id"] for el in elements
-                  if el.get("type") == "node" and (el.get("tags") or {}).get("highway") == "traffic_signals"}
+                  if el.get("type") == "node" and _is_signal(el.get("tags") or {})}
 
     def coords(geometry):
         return [(p["lon"], p["lat"]) for p in geometry or [] if "lon" in p and "lat" in p]
@@ -172,7 +176,8 @@ def fetch_osm_source(bounds, refresh=False, network_timeout=35.0):
     query_timeout = max(1, min(25, int(network_timeout)))
     query = (f'[out:json][timeout:{query_timeout}];(way["building"]{bbox};'
              f'relation["building"]["type"="multipolygon"]{bbox};way{OVERPASS_ROAD_FILTER}{bbox};'
-             f'node["highway"="traffic_signals"]{bbox};);out body geom;')
+             f'node["highway"="traffic_signals"]{bbox};node["crossing"="traffic_signals"]{bbox};'
+             f'node["crossing:signals"="yes"]{bbox};);out body geom;')
 
     def ask(url):
         response = requests.post(url, data={"data": query}, timeout=(min(3, network_timeout), network_timeout),

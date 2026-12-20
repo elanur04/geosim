@@ -1738,6 +1738,8 @@ def fetch_mapbox_osm_vectors(bounds: dict, mapbox_token: str, include_status: bo
                 "floors": floors,
                 "source": "osm",
                 "area_m2": int(round(area_m2)),
+                # Mapbox yüksekliği yoksa taban alanından tahmin edilir; 3B görünüm tahmini ayrı gösterir
+                "height_source": "mapbox" if h_val >= 4.0 else "area_heuristic",
                 "color": [0, 255, 157],
             },
         })
