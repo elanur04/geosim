@@ -13,11 +13,14 @@ self.onmessage = ({ data }) => {
     const { weights } = nodeWeights(graph, data.buildings, { floorsMode: data.floorsMode ?? 'median' });
     const simOptions = simulationOptions(data);
     const sc = buildScenarios(graph, weights, { closeAt: data.closeAt ?? undefined, closeWayId: data.closeWayId ?? undefined, closureRank: data.closureRank ?? 0,
-      buildings: data.buildings, externalShare: simOptions.externalShare });
-    if (!sc.S1) throw new Error('Bu yol kapatılırsa bazı yerlere hiç ulaşılamıyor (ağ bölünüyor); etki ölçülemez. Başka bir yol seçin.');
-    const result = measureClosureImpact({ s0: sc.S0, s1: sc.S1, weights, closure: sc.S1.closure, densities: data.densities, seeds: data.seeds, simOptions,
+      connector: data.connector ?? undefined, buildings: data.buildings, externalShare: simOptions.externalShare, auto: false });
+    const target = data.target === 'S2' ? 'S2' : 'S1';
+    if (target === 'S2' && !sc.S2) throw new Error('Yeni yol kurulamadığı için etkisi ölçülemez. Yolu yeniden çizin.');
+    if (target === 'S1' && !sc.S1) throw new Error('Bu yol kapatılırsa bazı yerlere hiç ulaşılamıyor (ağ bölünüyor); etki ölçülemez. Başka bir yol seçin.');
+    const closure = target === 'S1' ? sc.S1.closure : null;
+    const result = measureClosureImpact({ s0: sc.S0, s1: sc[target], weights, closure, densities: data.densities, seeds: data.seeds, simOptions,
       onRun: (p) => self.postMessage({ type: 'progress', ...p }) });
-    self.postMessage({ type: 'done', result: { ...result, closure: { ...sc.S1.closure, paths: undefined } } });
+    self.postMessage({ type: 'done', result: { ...result, target, closure: closure ? { ...closure, paths: undefined } : null } });
   } catch (error) {
     self.postMessage({ type: 'error', message: String(error?.message ?? error) });
   }

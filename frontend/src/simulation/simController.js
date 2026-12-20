@@ -20,10 +20,12 @@ export function graphOptions(input = {}) {
     arterialGatewayM: msg.arterialGatewayM ?? GRAPH_DEFAULTS.arterialGatewayM, laneMode: msg.laneMode ?? 'osm', speedMode: msg.speedMode ?? 'fixed' };
 }
 import { nodeWeights } from './demand.js';
-import { buildScenarios, blockClosureAt } from './scenarios.js';
+import { buildScenarios, blockClosureAt, checkConnector } from './scenarios.js';
 import { Simulation, DT, DENSITIES } from './engine.js';
 import { SEEDS } from './rng.js';
+import { makeProjection } from './geo.js';
 
+const GUIDE_SNAP_M = 60; // rota noktası en yakın kavşağa / yol ucuna en çok bu kadar uzak olabilir
 const MAX_STEPS_PER_TICK = 100; // yavaş kare durumunda bile arayüzü kilitlememek için üst sınır
 // Yol yoğunluğu: kenardaki araçların ortalama hızı / serbest akış hızı, karelere göre üstel yumuşatılır
 // (tek bir aracın kavşakta kısa duruşu yolu hemen kırmızıya çevirmesin; boşalan yol yavaşça normale döner)
@@ -64,13 +66,23 @@ export function createSimController(post) {
   let scenarios = null, weights = null, sim = null, playing = false, accumulator = 0;
   let level = null, occupied = null, queues = null, networkVersion = 0, heads = [];
   const cfg = { profile: 'advanced', scenario: 'S0', rate: DENSITIES.medium, seed: SEEDS[0], speed: 1,
-    routing: ROUTING_DEFAULTS.routing, externalShare: DEFAULT_EXTERNAL_SHARE, junctionControl: JUNCTION_DEFAULTS.control };
+    routing: ROUTING_DEFAULTS.routing, externalShare: DEFAULT_EXTERNAL_SHARE, junctionControl: JUNCTION_DEFAULTS.control,
+    signalPolicy: JUNCTION_DEFAULTS.signalPolicy, tlsGuess: JUNCTION_DEFAULTS.tlsGuess, signalMode: JUNCTION_DEFAULTS.signalMode,
+    signalCycle: JUNCTION_DEFAULTS.cycle, protectedLeft: JUNCTION_DEFAULTS.protectedLeft, signalOverrides: {} };
 
-  const rebuild = () => {
+  const signalOpts = () => ({
+    control: cfg.junctionControl, signalPolicy: cfg.signalPolicy, tlsGuess: cfg.tlsGuess,
+    signalMode: cfg.signalMode, cycle: cfg.signalCycle, protectedLeft: cfg.protectedLeft,
+    signalOverrides: cfg.signalOverrides,
+  });
+
+  const rebuild = (overrides = {}) => {
     if (!scenarios) return;
     const sc = scenarios[cfg.scenario] ?? scenarios.S0;
     sim = new Simulation(sc.graph, weights, { rate: cfg.rate, seed: cfg.seed, routing: cfg.routing, externalShare: cfg.externalShare,
-      junctionControl: cfg.junctionControl, turnSpeeds: cfg.profile !== 'research', demandGraph: sc.demandGraph ?? sc.graph });
+      junctionControl: cfg.junctionControl, signalPolicy: cfg.signalPolicy, tlsGuess: cfg.tlsGuess,
+      signalMode: cfg.signalMode, signalCycle: cfg.signalCycle, protectedLeft: cfg.protectedLeft,
+      signalOverrides: cfg.signalOverrides, turnSpeeds: cfg.profile !== 'research', demandGraph: sc.demandGraph ?? sc.graph, ...overrides });
     accumulator = 0;
     const edges = sim.graph.edges;
     level = new Float32Array(edges.length).fill(1); occupied = new Uint8Array(edges.length); queues = new Float32Array(edges.length * 4);
@@ -80,7 +92,10 @@ export function createSimController(post) {
     // offsets: kenarın şerit grubu ortasının yanal kayması; lanes: şerit sayısı (yoğunluk boyaması için)
     post({ type: 'network', version: ++networkVersion, origin: sim.graph.origin, edges: edges.map(e => e.pts),
       offsets: sim.edgeOffsets(), lanes: sim.queues.map((qs) => qs.length), signals: heads.map((h) => [h.x, h.y]),
-      levels: edges.map((e) => e.level ?? 0), signalLevels: heads.map((h) => h.level) });
+      signalHeadsMeta: heads.map((h) => ({ control: h.control, key: h.key, approach: h.approach, source: h.source, mode: h.mode, h: h.h })),
+      levels: edges.map((e) => e.level ?? 0), signalLevels: heads.map((h) => h.level),
+      stopLines: sim.stopLines(), laneArrows: sim.laneArrows(), junctions: sim.junctionSummaries(),
+      junctionCounts: sim.rules ? sim.jx?.counts ?? null : null });
     emitFrame();
   };
 
@@ -88,21 +103,23 @@ export function createSimController(post) {
     if (!sim) return;
     const { count, data } = sim.positions();
     const out = data.slice(0, count * 4);
-    const ids = sim.vehicleIds(), offsets = sim.lateralOffsets(), vehicleLevels = sim.vehicleLevels(); // offsets: araç başına şerit kayması (m)
+    const ids = sim.vehicleIds(), offsets = sim.lateralOffsets(), vehicleLevels = sim.vehicleLevels(), blinkers = sim.turnSignals(); // offsets: araç başına şerit kayması (m)
     updateCongestion(level, occupied, sim.edgeVehicles(), sim.graph.edges);
     const levelOut = level.slice(), occupiedOut = occupied.slice(), queueOut = smoothQueues(queues, sim.queueExtents()).slice();
     let speedSum = 0;
     for (let i = 0; i < count; i++) speedSum += out[i * 4 + 3];
-    const s = sim.stats, signals = sim.signalStates(heads);
-    post({ type: 'frame', t: sim.t, count, data: out, ids, offsets, vehicleLevels, network: networkVersion, level: levelOut, occupied: occupiedOut, queues: queueOut, origin: sim.graph.origin, signals,
+    const s = sim.stats, signals = sim.signalStates(heads), signalTiming = sim.signalTiming();
+    post({ type: 'frame', t: sim.t, count, data: out, ids, offsets, vehicleLevels, blinkers, network: networkVersion, level: levelOut, occupied: occupiedOut, queues: queueOut, origin: sim.graph.origin, signals, signalTiming,
       live: { vehicles: count, backlog: sim.backlog.length, meanSpeedKmh: count ? (speedSum / count) * 3.6 : 0,
         // Ölçüm penceresi (ısınmadan sonra) özetleri; arayüz göstergeleri için
         t: sim.t, warmup: sim.warmup, measure: sim.measure,
         arrivals: s.arrivals, entered: s.entered, completedTotal: s.completedAll, completedInWindow: s.completed,
         meanTravelTimeS: s.completed ? s.sumTravel / s.completed : null, gridlock: s.gridlock,
         routing: cfg.routing, reroutes: s.reroutes, externalTrips: s.external, throughTrips: s.through,
-        profile: cfg.profile, junctionControl: cfg.junctionControl, hardStops: s.hardStops } },
-    [out.buffer, ids.buffer, offsets.buffer, vehicleLevels.buffer, levelOut.buffer, occupiedOut.buffer, queueOut.buffer, signals.buffer]);
+        profile: cfg.profile, junctionControl: cfg.junctionControl, hardStops: s.hardStops,
+        junctionCounts: sim.rules ? sim.jx?.counts ?? null : null,
+        signalPolicy: cfg.signalPolicy, signalMode: cfg.signalMode } },
+    [out.buffer, ids.buffer, offsets.buffer, vehicleLevels.buffer, blinkers.buffer, levelOut.buffer, occupiedOut.buffer, queueOut.buffer, signals.buffer, signalTiming.buffer]);
   };
 
   function handle(msg) {
@@ -118,26 +135,65 @@ export function createSimController(post) {
         weights = demand.weights;
         Object.assign(cfg, { profile: msg.profile ?? 'advanced', scenario: msg.scenario ?? 'S0', rate: msg.rate ?? cfg.rate, seed: msg.seed ?? cfg.seed,
           routing: msg.routing ?? cfg.routing, externalShare: msg.externalShare ?? cfg.externalShare,
-          junctionControl: msg.junctionControl ?? cfg.junctionControl });
+          junctionControl: msg.junctionControl ?? cfg.junctionControl,
+          signalPolicy: msg.signalPolicy ?? cfg.signalPolicy, tlsGuess: msg.tlsGuess ?? cfg.tlsGuess,
+          signalMode: msg.signalMode ?? cfg.signalMode, signalCycle: msg.signalCycle ?? cfg.signalCycle,
+          protectedLeft: msg.protectedLeft ?? cfg.protectedLeft, signalOverrides: msg.signalOverrides ?? cfg.signalOverrides });
         if (cfg.profile !== 'research' && msg.externalShare == null) cfg.externalShare = DEFAULT_EXTERNAL_SHARE; // önceki profilden kalmasın
         // S1 / S2: önerilen ilk üç adaydan seçilen (closureRank / connectorRank); S2 binaların içinden geçmez
-        scenarios = buildScenarios(graph, weights, { closeWayId: msg.closeWayId, closeAt: msg.closeAt, closureRank: msg.closureRank ?? 0, connectorRank: msg.connectorRank ?? 0,
-          buildings: msg.buildings, externalShare: cfg.externalShare });
+        // auto: false (arayüz): öneri yok; S1 ve S2 yalnız kullanıcının seçtiği kapatma / çizdiği yolla kurulur
+        scenarios = buildScenarios(graph, weights, { closeWayId: msg.closeWayId, closeAt: msg.closeAt, connector: msg.connector, closureRank: msg.closureRank ?? 0, connectorRank: msg.connectorRank ?? 0,
+          buildings: msg.buildings, externalShare: cfg.externalShare, auto: msg.auto ?? true });
         // Haritada tıklanan yol ağı bölüyorsa S1 kurulmaz; arayüz nedenini gösterebilsin
         let closureRejected = null;
         if (msg.closeAt && !scenarios.S1) {
           const c = blockClosureAt(graph, msg.closeAt.wayId, msg.closeAt.lonLat);
           closureRejected = c ? { name: c.name, highway: c.highway, lengthM: c.lengthM, disconnects: c.disconnects } : { notFound: true };
         }
-        post({ type: 'ready', closureRejected, origin: graph.origin, graph: graph.report, demand: { ...demand, weights: undefined },
-          junctions: cfg.profile === 'research' ? null : classifyJunctions(graph).counts, profile: cfg.profile,
+        const connectorRejected = msg.connector && !scenarios.S2
+          ? (() => { const c = checkConnector(graph, msg.connector.fromLonLat, msg.connector.toLonLat, { buildings: msg.buildings, via: msg.connector.via ?? [] }); return { problem: c.problem ?? 'invalid', euclidM: c.euclidM ?? null }; })()
+          : null;
+        post({ type: 'ready', closureRejected, connectorRejected, origin: graph.origin, graph: graph.report, demand: { ...demand, weights: undefined },
+          junctions: cfg.profile === 'research' ? null : classifyJunctions(graph, signalOpts()).counts, profile: cfg.profile,
           scenarios: Object.fromEntries(Object.entries(scenarios).map(([k, v]) => [k, { description: v.description, closure: v.closure, connector: v.connector }])) });
         rebuild(); break;
       }
       case 'configure': {
-        msg = cfg.profile === 'research' ? { ...msg, routing: undefined, junctionControl: undefined } : msg; // profil kilitli
-        for (const k of ['scenario', 'rate', 'seed', 'speed', 'routing', 'junctionControl']) if (msg[k] !== undefined) cfg[k] = msg[k];
-        if (['scenario', 'rate', 'seed', 'routing', 'junctionControl'].some((k) => msg[k] !== undefined)) rebuild();
+        const locked = ['routing', 'junctionControl', 'signalPolicy', 'tlsGuess', 'signalMode', 'signalCycle', 'protectedLeft', 'signalOverrides'];
+        if (cfg.profile === 'research') {
+          msg = { ...msg };
+          for (const k of locked) delete msg[k];
+        }
+        const rebuildKeys = ['scenario', 'rate', 'seed', 'routing', 'junctionControl', 'signalPolicy', 'tlsGuess', 'signalMode', 'signalCycle', 'protectedLeft', 'signalOverrides'];
+        for (const k of ['speed', ...rebuildKeys]) if (msg[k] !== undefined) cfg[k] = msg[k];
+        if (rebuildKeys.some((k) => msg[k] !== undefined)) rebuild();
+        break;
+      }
+      case 'guide': { // kullanıcının çizdiği rota: tıklanan noktalar en yakın düğümlere bağlanır
+        if (!sim) break;
+        const proj = makeProjection(sim.graph.origin.lon0, sim.graph.origin.lat0), nodes = sim.graph.nodes;
+        const snap = ([lon, lat]) => {
+          const [x, y] = proj.toXY(lon, lat);
+          let best = -1, bestD = Infinity;
+          nodes.forEach((n, i) => { const d = Math.hypot(n.x - x, n.y - y); if (d < bestD) { bestD = d; best = i; } });
+          return bestD <= GUIDE_SNAP_M ? best : -1;
+        };
+        const points = (msg.points ?? []).map(snap);
+        if (!points.length || points.some((p) => p < 0)) { post({ type: 'guided', vid: msg.vid, ok: false, reason: 'far' }); break; }
+        const r = sim.guideVehicle(msg.vid, points);
+        const path = r.ok ? r.edges.flatMap((ei, k) => sim.graph.edges[ei].pts.slice(k ? 1 : 0)).map(([x, y]) => proj.toLonLat(x, y)) : null;
+        post({ type: 'guided', vid: msg.vid, ok: r.ok, reason: r.reason ?? null, path });
+        break;
+      }
+      case 'fill': { // çizim yük testi: ağ hedef araç sayısına kadar hızlıca doldurulur, sonra oynatılır
+        if (!scenarios) break;
+        playing = false;
+        rebuild({ rate: 6, warmup: 0, measure: 1e9 });
+        const started = Date.now();
+        while (sim.vehicleCount < msg.target && sim.t < 900 && Date.now() - started < 20000) sim.step();
+        emitFrame();
+        playing = true;
+        post({ type: 'filled', reached: sim.vehicleCount });
         break;
       }
       case 'play': playing = true; break;

@@ -163,3 +163,33 @@ test('kuyruk boyaması: duran araçlar dur çizgisinden geriye, kuyruk eriyince 
   for (let i = 0; i < 80; i++) smoothQueues(shown, new Float32Array([10, 10, 10, 10]));
   assert.equal(shown[0], shown[1]);
 });
+
+test('Worker denetleyicisi: dur çizgileri, şerit okları, kavşak özeti ve sinyal ayarları', () => {
+  const wide = roads().map((r) => (r.id === 'h1' || r.id === 'v1'
+    ? { ...r, properties: { ...r.properties, highway: 'primary', lanes: '4' } }
+    : r));
+  const sent = [], ctl = createSimController((m) => sent.push(m));
+  ctl.handle({ type: 'init', roads: wide, buildings: buildings(), rate: 0.6, seed: SEEDS[0], signalPolicy: 'osm' });
+  const netOsm = sent.filter((m) => m.type === 'network').at(-1);
+  assert.equal(netOsm.signals.length, 0);
+  assert.ok(Array.isArray(netOsm.stopLines) && netOsm.stopLines.length > 0);
+  assert.ok(Array.isArray(netOsm.laneArrows) && netOsm.laneArrows.length > 0);
+  assert.ok(Array.isArray(netOsm.junctions) && netOsm.junctions.length > 0);
+
+  // Tahmini ışıklar + uyarlamalı mod + korunmalı sol açılır
+  ctl.handle({ type: 'configure', signalPolicy: 'guess', signalMode: 'actuated', signalCycle: 60, protectedLeft: true });
+  const netGuess = sent.filter((m) => m.type === 'network').at(-1);
+  assert.ok(netGuess.signals.length > 0, 'tlsGuess ile sinyaller üretilmeli');
+  assert.equal(netGuess.signalHeadsMeta.length, netGuess.signals.length);
+  const f = sent.at(-1);
+  assert.ok(f.signalTiming instanceof Float32Array && f.signalTiming.length >= 4);
+  assert.equal(f.live.signalPolicy, 'guess');
+  assert.equal(f.live.signalMode, 'actuated');
+
+  // Manuel kavşak ekleme / kaldırma
+  const equalJx = netGuess.junctions.find((j) => j.type !== 'signal');
+  assert.ok(equalJx);
+  ctl.handle({ type: 'configure', signalOverrides: { [equalJx.clusterKey ?? equalJx.key]: 'signal' } });
+  const netManual = sent.filter((m) => m.type === 'network').at(-1);
+  assert.ok(netManual.junctionCounts.signalManual >= 1);
+});

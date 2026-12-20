@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { buildRoadGraph } from '../src/simulation/roadGraph.js';
 import { Simulation } from '../src/simulation/engine.js';
 import { SEEDS } from '../src/simulation/rng.js';
-import { classifyJunctions, signalState, relation, turnOf, angleDiff, JUNCTION_DEFAULTS } from '../src/simulation/junctions.js';
+import { classifyJunctions, signalState, relation, turnOf, angleDiff, cycleFor, JUNCTION_DEFAULTS } from '../src/simulation/junctions.js';
 import { checkInvariants } from './helpers/invariants.mjs';
 
 const LON0 = 32.34, LAT0 = 41.63;
@@ -105,7 +105,7 @@ test('bölünmüş yolların kesişimi tek sinyal grubu: iç kenarda ışık yok
 
 test('sinyal durumu: her an en fazla bir faz yeşil/sarı; sarı ve tüm-kırmızı süreleri doğru', () => {
   const g = cross({ highway: 'primary', lanes: '4' }, { highway: 'secondary', lanes: '2' });
-  const ctl = classifyJunctions(g, { tlsGuess: true }).controls[0];
+  const ctl = classifyJunctions(g, { tlsGuess: true, signalMode: 'fixed' }).controls[0];
   let greenS = 0, yellowS = 0;
   for (let t = 0; t < ctl.cycle; t += 0.1) {
     const states = ctl.approaches.map((_, k) => signalState(ctl, k, t));
@@ -232,4 +232,157 @@ test('kurallı ve basit model aynı talebi görür; her ikisi de belirlenimci', 
   assert.deepEqual(a, run('rules'));
   assert.equal(a.junctionControl, 'rules');
   assert.equal(b.junctionControl, 'simple');
+});
+
+test('uyarlamalı (actuated) sinyal: kırmızıda geçiş yok, erken boşalmada faz değiştirir ve değişmezleri korur', () => {
+  const g = cross({ highway: 'primary', lanes: '4', signal_nodes: [0] }, { highway: 'secondary', lanes: '2' });
+  for (const seed of SEEDS.slice(0, 2)) {
+    const sim = new Simulation(g, new Float64Array(g.nodes.length), {
+      rate: 1.0, seed, warmup: 30, measure: 300, signalMode: 'actuated', minGreen: 8, maxGreen: 30, gapOut: 3.0,
+    });
+    const log = recordCrossings(sim);
+    const phasesSeen = new Set();
+    while (!sim.finished) {
+      sim.step();
+      phasesSeen.add(sim.jx.controls[0].dyn.phase);
+      if (sim.tick % 10 === 0) checkInvariants(sim, `actuated ${seed}`);
+    }
+    assert.ok(log.length > 80, `geçiş ${log.length}`);
+    assert.equal(phasesSeen.size, 2, 'uyarlamalı sinyal her iki faza da geçmeli');
+    for (const c of log) {
+      assert.notEqual(c.state, 'R', `araç ${c.veh} kırmızıda geçti (t=${c.t})`);
+      if (c.state === 'Y') assert.ok(c.v > 3, `araç ${c.veh} sarıda duruştan kalktı`);
+    }
+    const s = sim.summary();
+    assert.equal(s.gridlock, false);
+    assert.ok(s.hardStops <= 3, `ani durma ${s.hardStops}`);
+  }
+});
+
+test('yeşil dalga (greenWave): ardışık sinyalli kavşaklar yol süresi kadar ofsetlenir', () => {
+  // 0 m ve 300 m konumlarında iki ışıklı kavşak, hız 10 m/sn → travelS = 30 sn
+  const g = buildRoadGraph([
+    road('a0', [[-200, 0], [0, 0]], { highway: 'primary', lanes: '4', maxspeed: '36', signal_nodes: [10] }, [1, 10]),
+    road('a1', [[0, 0], [300, 0]], { highway: 'primary', lanes: '4', maxspeed: '36', signal_nodes: [10, 20] }, [10, 20]),
+    road('a2', [[300, 0], [500, 0]], { highway: 'primary', lanes: '4', maxspeed: '36', signal_nodes: [20] }, [20, 2]),
+    road('c1s', [[0, -150], [0, 0]], { highway: 'secondary', lanes: '2' }, [3, 10]),
+    road('c1n', [[0, 0], [0, 150]], { highway: 'secondary', lanes: '2' }, [10, 4]),
+    road('c2s', [[300, -150], [300, 0]], { highway: 'secondary', lanes: '2' }, [5, 20]),
+    road('c2n', [[300, 0], [300, 150]], { highway: 'secondary', lanes: '2' }, [20, 6]),
+  ], { boundary: RING(500), speedMode: 'osm' });
+  const jx = classifyJunctions(g, { signalMode: 'greenWave', cycle: 90 });
+  const sigs = jx.controls.filter((c) => c.type === 'signal');
+  assert.equal(sigs.length, 2);
+  // İki kavşağın faz 0 açılış farkı ~30 sn olmalı (t_v = t_u + 30)
+  const openTime = (ctl) => (((-ctl.offset) % ctl.cycle) + ctl.cycle) % ctl.cycle;
+  const diff = (((openTime(sigs[1]) - openTime(sigs[0])) % 90) + 90) % 90;
+  assert.ok(Math.abs(diff - 30) < 0.5 || Math.abs(diff - 60) < 0.5, `ofset farkı ${diff}`);
+});
+
+test('korunmalı sola dönüş (protectedLeft) ve manuel kavşak geçersiz kılma (signalOverrides)', () => {
+  // Her iki ana yönde yön başına 2 şerit (lanes=4) → korunmalı sola dönüş fazı üretilmeli
+  const g = cross({ highway: 'primary', lanes: '4', signal_nodes: [0] }, { highway: 'secondary', lanes: '4' });
+  const jxProt = classifyJunctions(g, { protectedLeft: true, signalMode: 'fixed' });
+  const ctl = jxProt.controls.find((c) => c.type === 'signal');
+  assert.equal(ctl.phases.length, 4);
+  assert.equal(ctl.phases[0].moves, 'left');
+  assert.equal(ctl.phases[1].moves, 'through');
+  const a0 = ctl.phases[0].approaches[0];
+  // Faz 0 yeşilken sola dönüş G, düz gidiş R olmalı
+  const tPhase0 = (((0.5 - ctl.offset) % ctl.cycle) + ctl.cycle) % ctl.cycle;
+  assert.equal(signalState(ctl, a0, tPhase0, 'left'), 'G');
+  assert.equal(signalState(ctl, a0, tPhase0, 'straight'), 'R');
+
+  // Küçük eşit kavşağa manuel ışık ekle, OSM ışıklı kavşaktan kaldır
+  const small = cross({}, {});
+  const jxBase = classifyJunctions(small);
+  assert.equal(jxBase.counts.signal, 0);
+  const key = jxBase.controls[0].key;
+  const jxAdded = classifyJunctions(small, { signalMode: 'fixed', signalOverrides: { [key]: 'signal' } });
+  assert.equal(jxAdded.counts.signal, 1);
+  assert.equal(jxAdded.counts.signalManual, 1);
+  const jxRemoved = classifyJunctions(g, { signalOverrides: { [ctl.key]: 'unsignalized' } });
+  assert.equal(jxRemoved.counts.signal, 0);
+  const jxDisabled = classifyJunctions(g, { signalPolicy: 'none' });
+  assert.equal(jxDisabled.counts.signal, 0);
+});
+
+test('sinyal: kırmızı bekleyiş sınırlı; kesişen fazlardan geçişler temizleme süresi kadar ayrık', () => {
+  const g = cross({ highway: 'secondary', lanes: '2', signal_nodes: [0] }, { highway: 'secondary', lanes: '2' });
+  for (const signalMode of ['fixed', 'actuated']) {
+    const sim = new Simulation(g, new Float64Array(g.nodes.length), { rate: 1.0, seed: SEEDS[0], warmup: 30, measure: 600, signalMode });
+    const ctl = sim.jx.controls.find((c) => c.type === 'signal');
+    assert.ok(ctl.allRed >= JUNCTION_DEFAULTS.allRed && ctl.allRed <= JUNCTION_DEFAULTS.allRedMax, `tüm-kırmızı ${ctl.allRed}`);
+    const crossings = [], orig = sim._afterCross.bind(sim);
+    sim._afterCross = (veh, edge, lane, idx, now) => {
+      const ec = sim.jx.edgeControl[edge.index];
+      if (ec && ec !== 'internal') crossings.push({ t: now, a: ec.approach });
+      orig(veh, edge, lane, idx, now);
+    };
+    const run = ctl.approaches.map(() => 0); let maxRed = 0;
+    while (!sim.finished) {
+      sim.step();
+      ctl.approaches.forEach((_, k) => { if (signalState(ctl, k, sim.t) === 'R') { run[k] += sim.dt; maxRed = Math.max(maxRed, run[k]); } else run[k] = 0; });
+    }
+    assert.ok(maxRed <= 40, `${signalMode}: kırmızı ${maxRed.toFixed(0)} sn`);
+    for (let i = 1; i < crossings.length; i++) for (let j = i - 1; j >= 0 && crossings[i].t - crossings[j].t < 2; j--) {
+      const rel = relation(ctl.approaches[crossings[i].a].heading, ctl.approaches[crossings[j].a].heading);
+      assert.ok(rel !== 'left' && rel !== 'right', `${signalMode}: dik yaklaşımlardan ${(crossings[i].t - crossings[j].t).toFixed(1)} sn arayla geçiş`);
+    }
+  }
+});
+
+// Çizimdeki araç gövdeleri (ön tampon + yön) kavşakta üst üste biniyor mu? Farklı kenarlardaki araç çiftlerinin merkez uzaklığı
+function bodyOverlaps(sim) {
+  const { count, data } = sim.positions(), L = sim.idm.length, ids = sim.vehicleIds(), off = sim.lateralOffsets(), edgeOf = new Map();
+  sim.queues.forEach((qs, ei) => qs.forEach((q) => q.forEach((v) => edgeOf.set(v.id, ei))));
+  const c = [];
+  for (let i = 0; i < count; i++) { const h = data[i * 4 + 2]; c.push([data[i * 4] - Math.cos(h) * L / 2 + Math.sin(h) * off[i], data[i * 4 + 1] - Math.sin(h) * L / 2 - Math.cos(h) * off[i], ids[i]]); }
+  let n = 0;
+  for (let i = 0; i < count; i++) for (let j = i + 1; j < count; j++) {
+    if (edgeOf.get(c[i][2]) === edgeOf.get(c[j][2])) continue;
+    if (Math.hypot(c[i][0] - c[j][0], c[i][1] - c[j][1]) < 2.4) n++;
+  }
+  return n;
+}
+
+test('sinyalli kavşak: dönen ve kesişen araçların gövdeleri üst üste binmez', () => {
+  const g = cross({ highway: 'secondary', lanes: '2', signal_nodes: [0] }, { highway: 'secondary', lanes: '2' });
+  for (const signalMode of ['fixed', 'actuated']) for (const seed of SEEDS.slice(0, 3)) {
+    const sim = new Simulation(g, new Float64Array(g.nodes.length), { rate: 1.4, seed, warmup: 30, measure: 500, signalMode });
+    let overlaps = 0;
+    while (!sim.finished) { sim.step(); if (sim.tick % 5 === 0) overlaps += bodyOverlaps(sim); }
+    assert.equal(overlaps, 0, `${signalMode}/${seed}: ${overlaps} kare üst üste binme`);
+  }
+});
+
+test('dönüş sinyali: sola/sağa dönecek araç kavşağa yaklaşırken yanar, düz giden yanmaz', () => {
+  const g = cross({ highway: 'secondary', lanes: '2', signal_nodes: [0] }, { highway: 'secondary', lanes: '2' });
+  const sim = new Simulation(g, new Float64Array(g.nodes.length), { rate: 1.2, seed: SEEDS[0], warmup: 30, measure: 400 });
+  const seen = { 0: 0, 1: 0, 2: 0 }, wrong = [];
+  while (!sim.finished) {
+    sim.step();
+    if (sim.tick % 5) continue;
+    const b = sim.turnSignals(), ids = sim.vehicleIds();
+    for (let i = 0; i < ids.length; i++) seen[b[i]]++;
+    for (const qs of sim.queues) for (const q of qs) for (const v of q) {
+      const e = sim.graph.edges[v.edge];
+      if (sim.graph.edges[v.edge].length - v.pos > 40 || v.routeIdx + 1 >= v.route.length) continue;
+      const ec = sim.jx.edgeControl[v.edge];
+      if (!ec || ec === 'internal') continue;
+      const t = sim._movement(v.route, v.routeIdx, ec.control, ec.approach)?.turn;
+      const want = t === 'left' || t === 'uturn' ? 1 : t === 'right' ? 2 : 0;
+      const got = sim.turnSignals()[ids.indexOf(v.id)];
+      if (want !== got) wrong.push([v.id, t, got]);
+    }
+  }
+  assert.ok(seen[1] > 0 && seen[2] > 0 && seen[0] > 0, JSON.stringify(seen));
+  assert.equal(wrong.length, 0, JSON.stringify(wrong.slice(0, 3)));
+});
+
+test('döngü süresi faz sayısıyla uzar: 2 faz temel döngü, her ek faz +15 sn, üst sınır 120', () => {
+  assert.equal(cycleFor(2, 60), 60);
+  assert.equal(cycleFor(3, 60), 75);
+  assert.equal(cycleFor(4, 60), 90);
+  assert.equal(cycleFor(12, 60), 120);
 });

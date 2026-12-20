@@ -18,11 +18,14 @@
 //    ağda iki yönden kısa olanı en az 3 kat dolanılan çiftler aday olur; birbirine ulaşamayan çiftler alınmaz.
 //  - Düz çizgi hiçbir binanın içinden geçemez ve mevcut bir yolu kavşaksız kesemez.
 //  - Sıralama: dolanma oranı × iki ucun talep ağırlığının geometrik ortalaması.
+// Arayüzde öneri kapalıdır (auto: false): S1'i kullanıcı haritada tıkladığı sokakla, S2'yi çizdiği iki uçla kurar.
+// Kullanıcının çizdiği bağlantı da aynı fiziksel denetimden geçer (binadan geçmez, yolu kavşaksız kesmez);
+// uzunluk ve dolanma sınırları yalnız otomatik öneri içindir.
 import { Simulation, DENSITIES } from './engine.js';
 import { SEEDS, mulberry32, deriveSeed } from './rng.js';
 import { makeOdSampler } from './demand.js';
 import { shortestRoute } from './routing.js';
-import { closeEdges, addConnector } from './roadGraph.js';
+import { closeEdges, addConnector, splitLinkAt } from './roadGraph.js';
 import { makeProjection } from './geo.js';
 
 export const CLOSURE_RULES = Object.freeze({
@@ -175,13 +178,99 @@ function distancesFrom(graph, s, limit) {
 
 // S2 adayları: kuş uçuşu yakın ama ağda çok dolanılan, binadan geçmeyen ve yolu kavşaksız kesmeyen çiftler (en fazla 3).
 // buildings verilmezse bina denetimi yapılamaz (sonuçta buildingCheck: false yazılır).
-export function proposeConnector(graph, weights, { buildings = null, rank = 0, rules = CONNECTOR_RULES } = {}) {
-  const proj = makeProjection(graph.origin.lon0, graph.origin.lat0);
-  const segs = [];
-  for (const e of graph.edges) for (let k = 1; k < e.pts.length; k++) segs.push([e.pts[k - 1], e.pts[k]]);
-  const rings = (buildings ?? []).flatMap((b) => (b.geometry?.type === 'Polygon' ? [b.geometry.coordinates[0]] : b.geometry?.type === 'MultiPolygon' ? b.geometry.coordinates.map((p) => p[0]) : []))
+// Bina dış halkaları (yerel metre) ve sınır kutuları
+function buildingRings(buildings, proj) {
+  return (buildings ?? []).flatMap((b) => (b.geometry?.type === 'Polygon' ? [b.geometry.coordinates[0]] : b.geometry?.type === 'MultiPolygon' ? b.geometry.coordinates.map((p) => p[0]) : []))
     .map((r) => { const pts = r.map(([lon, lat]) => proj.toXY(lon, lat)), xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
       return { pts, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }; });
+}
+const edgeSegments = (graph) => graph.edges.flatMap((e) => e.pts.slice(1).map((q, k) => [e.pts[k], q]));
+function crossesBuilding(A, B, rings) {
+  const box = [Math.min(A[0], B[0]), Math.min(A[1], B[1]), Math.max(A[0], B[0]), Math.max(A[1], B[1])];
+  const mid = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2];
+  return rings.some(({ pts, box: bb }) => bb[0] <= box[2] && bb[2] >= box[0] && bb[1] <= box[3] && bb[3] >= box[1]
+    && (pointInRing(mid, pts) || pts.some((p, k) => k > 0 && segmentsCross(A, B, pts[k - 1], p))));
+}
+
+// nodeM: bu yakınlıktaki kavşağa bağlanır; roadM: yoksa bu yakınlıktaki sokağın o noktasına (sokak bölünür, köprü/tünel
+// hariç); endM: bölme noktası sokak ucuna bundan yakınsa uç düğüm kullanılır; snapM: son çare en yakın kavşak
+export const USER_CONNECTOR_RULES = Object.freeze({ snapM: 40, maxM: 600, nodeM: 15, roadM: 10, endM: 8 });
+
+// Noktaya en yakın sokak noktası (yalnız zemin seviyesi): kenar, kenar başından uzaklık, yanal mesafe
+function nearestOnRoad(graph, x, y) {
+  let best = null;
+  graph.edges.forEach((e, ei) => {
+    if ((e.level ?? 0) !== 0) return;
+    for (let k = 1; k < e.pts.length; k++) {
+      const [ax, ay] = e.pts[k - 1], [bx, by] = e.pts[k], dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+      const t = l2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
+      const px = ax + t * dx, py = ay + t * dy, d = Math.hypot(x - px, y - py);
+      if (!best || d < best.d) best = { edge: ei, along: e.cum[k - 1] + t * Math.sqrt(l2), d, x: px, y: py };
+    }
+  });
+  return best;
+}
+
+// Kullanıcının haritada çizdiği yeni yol: iki tıklama en yakın kavşak / yol ucu düğümüne bağlanır. problem null
+// değilse S2 kurulmaz; arayüz nedenini gösterir: far (yakında yol yok), same (iki uç aynı nokta), adjacent (zaten
+// doğrudan bağlı), long (çok uzun), roads (mevcut yolu kavşaksız kesiyor), buildings (binanın içinden geçiyor).
+// via: kullanıcının iki uç arasında çizdiği serbest ara noktalar; yol bu noktalardan geçer, ara noktalar kavşağa çekilmez.
+export function checkConnector(graph, fromLonLat, toLonLat, { buildings = null, rules = USER_CONNECTOR_RULES, via = [] } = {}) {
+  const proj = makeProjection(graph.origin.lon0, graph.origin.lat0);
+  // Uç: yakındaki kavşak, yoksa yakındaki sokağın tam o noktası (sokak bölünür), o da yoksa 40 m içindeki kavşak
+  const attach = (lonLat) => {
+    const [x, y] = proj.toXY(lonLat[0], lonLat[1]);
+    let node = -1, nodeD = Infinity;
+    graph.nodes.forEach((n, i) => { const d = Math.hypot(n.x - x, n.y - y); if (d < nodeD) { nodeD = d; node = i; } });
+    const atNode = (i) => ({ node: i, x: graph.nodes[i].x, y: graph.nodes[i].y, lonLat: [graph.nodes[i].lon, graph.nodes[i].lat] });
+    if (node >= 0 && nodeD <= (rules.nodeM ?? rules.snapM)) return atNode(node);
+    const r = rules.roadM ? nearestOnRoad(graph, x, y) : null;
+    if (r && r.d <= rules.roadM) {
+      const e = graph.edges[r.edge];
+      if (r.along < rules.endM) return atNode(e.from);
+      if (e.length - r.along < rules.endM) return atNode(e.to);
+      return { node: null, split: { edge: r.edge, along: r.along }, x: r.x, y: r.y, lonLat: proj.toLonLat(r.x, r.y) };
+    }
+    return node >= 0 && nodeD <= rules.snapM ? atNode(node) : null;
+  };
+  const A = attach(fromLonLat), B = attach(toLonLat);
+  const base = { manual: true, buildingCheck: buildings != null, fromInput: fromLonLat, toInput: toLonLat };
+  if (!A || !B) return { ...base, problem: 'far' };
+  const path = [[A.x, A.y], ...via.map(([lon, lat]) => proj.toXY(lon, lat)), [B.x, B.y]];
+  let lengthM = 0;
+  for (let k = 1; k < path.length; k++) lengthM += Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1]);
+  const out = { ...base, from: A.node, to: B.node, fromSplit: A.split ?? null, toSplit: B.split ?? null, fromLonLat: A.lonLat, toLonLat: B.lonLat, via,
+    pathLonLat: [A.lonLat, ...via, B.lonLat], euclidM: Math.hypot(A.x - B.x, A.y - B.y), lengthM, problem: null };
+  const linkOf = (s) => { const e = graph.edges[s.edge]; return `${e.wayId}|${Math.min(e.from, e.to)}|${Math.max(e.from, e.to)}`; };
+  const ends = (s) => [graph.edges[s.edge].from, graph.edges[s.edge].to];
+  if ((A.node != null && A.node === B.node) || (A.split && B.split && linkOf(A.split) === linkOf(B.split))) return { ...out, problem: 'same' };
+  if (!via.length && ((A.node != null && B.node != null && graph.edges.some((e) => (e.from === A.node && e.to === B.node) || (e.from === B.node && e.to === A.node)))
+    || (A.split && B.node != null && ends(A.split).includes(B.node)) || (B.split && A.node != null && ends(B.split).includes(A.node)))) return { ...out, problem: 'adjacent' };
+  if (lengthM > rules.maxM) return { ...out, problem: 'long' };
+  const segs = edgeSegments(graph), rings = buildingRings(buildings, proj);
+  // Sokağa ortasından bağlanan uçta çizgi sokağa değer; değme kesişme sayılmasın diye o uç 0,5 m geri çekilir
+  const pull = (P, Q) => { const l = Math.hypot(Q[0] - P[0], Q[1] - P[1]) || 1, k = Math.min(0.5 / l, 0.5); return [P[0] + (Q[0] - P[0]) * k, P[1] + (Q[1] - P[1]) * k]; };
+  for (let k = 1; k < path.length; k++) {
+    let P = path[k - 1], Q = path[k];
+    if (k === 1 && A.split) P = pull(P, Q);
+    if (k === path.length - 1 && B.split) Q = pull(Q, P);
+    if (segs.some(([p, q]) => segmentsCross(P, Q, p, q))) return { ...out, problem: 'roads' };
+    if (crossesBuilding(P, Q, rings)) return { ...out, problem: 'buildings' };
+  }
+  // Ağ üzerinden uzaklık (bilgi amaçlı): bölünen uçta sokağın iki ucundan biri üzerinden
+  const cands = (att) => (att.split ? [[graph.edges[att.split.edge].from, att.split.along], [graph.edges[att.split.edge].to, graph.edges[att.split.edge].length - att.split.along]] : [[att.node, 0]]);
+  let networkM = Infinity;
+  for (const [a, oa] of cands(A)) {
+    const da = distancesFrom(graph, a, Infinity);
+    for (const [b, ob] of cands(B)) networkM = Math.min(networkM, oa + Math.min(da[b], distancesFrom(graph, b, Infinity)[a]) + ob);
+  }
+  return { ...out, networkM: Number.isFinite(networkM) ? networkM : null, detour: Number.isFinite(networkM) ? networkM / lengthM : null };
+}
+
+export function proposeConnector(graph, weights, { buildings = null, rank = 0, rules = CONNECTOR_RULES } = {}) {
+  const proj = makeProjection(graph.origin.lon0, graph.origin.lat0);
+  const segs = edgeSegments(graph);
+  const rings = buildingRings(buildings, proj);
   const adjacent = new Set(graph.edges.map((e) => `${Math.min(e.from, e.to)}|${Math.max(e.from, e.to)}`));
   const found = [], rejected = { buildings: 0, roads: 0 }, n = graph.nodes.length;
   // Kuş uçuşu aralıktaki çiftler; her uç için bir kez mesafe hesabı (yönlü ağda iki yönün kısası esas)
@@ -200,11 +289,7 @@ export function proposeConnector(graph, weights, { buildings = null, rank = 0, r
     if (detour < rules.minDetour) continue;
     const A = [graph.nodes[a].x, graph.nodes[a].y], B = [graph.nodes[b].x, graph.nodes[b].y];
     if (segs.some(([p, q]) => segmentsCross(A, B, p, q))) { rejected.roads++; continue; }
-    const box = [Math.min(A[0], B[0]), Math.min(A[1], B[1]), Math.max(A[0], B[0]), Math.max(A[1], B[1])];
-    const mid = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2];
-    const hits = rings.some(({ pts, box: bb }) => bb[0] <= box[2] && bb[2] >= box[0] && bb[1] <= box[3] && bb[3] >= box[1]
-      && (pointInRing(mid, pts) || pts.some((p, k) => k > 0 && segmentsCross(A, B, pts[k - 1], p))));
-    if (hits) { rejected.buildings++; continue; }
+    if (crossesBuilding(A, B, rings)) { rejected.buildings++; continue; }
     found.push({ from: a, to: b, euclidM: euclid, networkM, detour, score: detour * Math.sqrt(weights[a] * weights[b]) });
   }
   found.sort((x, y) => y.score - x.score || x.from - y.from || x.to - y.to);
@@ -254,18 +339,26 @@ function manualClosure(graph, wayId) {
 }
 
 // closeAt: { wayId, lonLat } haritada tıklanan sokak parçası; ağı bölüyorsa S1 kurulmaz (allowDisconnect hariç)
-export function buildScenarios(graph, weights, { closeWayId, closeAt, connector, externalShare, allowDisconnect = false, closureRank = 0, connectorRank = 0, buildings = null } = {}) {
+// auto: false iken öneri üretilmez; S1 yalnız closeAt / closeWayId, S2 yalnız connector ({ fromLonLat, toLonLat }) ile kurulur
+export function buildScenarios(graph, weights, { closeWayId, closeAt, connector, externalShare, allowDisconnect = false, closureRank = 0, connectorRank = 0, buildings = null, auto = true } = {}) {
   // demandGraph: talep her senaryoda S0 ağına göre üretilir (ortak yolculuk kümesi)
   const scenarios = { S0: { graph, demandGraph: graph, description: 'Mevcut ağ' } };
   const closure = closeAt ? blockClosureAt(graph, closeAt.wayId, closeAt.lonLat)
-    : closeWayId ? manualClosure(graph, closeWayId) : proposeClosure(graph, weights, { externalShare, allowDisconnect, rank: closureRank });
+    : closeWayId ? manualClosure(graph, closeWayId) : auto ? proposeClosure(graph, weights, { externalShare, allowDisconnect, rank: closureRank }) : null;
   if (closure && (allowDisconnect || !closure.disconnects || closeWayId)) {
     const ids = new Set(closure.edgeIds);
     scenarios.S1 = { graph: closeEdges(graph, (e) => ids.has(e.id)), demandGraph: graph, description: `Yol kapatma (${closure.name ?? closure.id})`, closure };
   }
-  const link = connector ?? proposeConnector(graph, weights, { buildings, rank: connectorRank });
+  const checked = connector ? checkConnector(graph, connector.fromLonLat, connector.toLonLat, { buildings, via: connector.via ?? [] }) : null;
+  const link = connector ? (checked.problem ? null : checked) : auto ? proposeConnector(graph, weights, { buildings, rank: connectorRank }) : null;
   if (link) {
-    try { scenarios.S2 = { graph: addConnector(graph, link.fromLonLat, link.toLonLat), demandGraph: graph, description: 'Yeni bağlantı yolu', connector: link }; }
+    try {
+      // Sokağın ortasına bağlanan uçta önce sokak bölünür (yeni kavşak); kavşağa bağlanan uç eskisi gibi en yakın düğüm
+      let g = graph, fromNode = null, toNode = null;
+      if (link.fromSplit) ({ graph: g, node: fromNode } = splitLinkAt(g, link.fromSplit.edge, link.fromSplit.along));
+      if (link.toSplit) ({ graph: g, node: toNode } = splitLinkAt(g, link.toSplit.edge, link.toSplit.along));
+      scenarios.S2 = { graph: addConnector(g, link.fromLonLat, link.toLonLat, { via: link.via ?? [], fromNode, toNode }), demandGraph: graph, description: 'Yeni bağlantı yolu', connector: link };
+    }
     catch { /* uygun bağlantı bulunamadı */ }
   }
   return scenarios;

@@ -14,7 +14,7 @@ self.onmessage = ({ data }) => {
     const { weights } = demand;
     const simOptions = simulationOptions(data);
     const all = buildScenarios(graph, weights, { closeWayId: data.closeWayId ?? undefined, closeAt: data.closeAt ?? undefined, closureRank: data.closureRank ?? 0, connectorRank: data.connectorRank ?? 0,
-      buildings: data.buildings, externalShare: simOptions.externalShare });
+      connector: data.connector ?? undefined, auto: data.auto ?? true, buildings: data.buildings, externalShare: simOptions.externalShare });
     const scenarios = Object.fromEntries((data.scenarios ?? Object.keys(all)).filter(k => all[k]).map(k => [k, all[k]]));
     const total = Object.keys(scenarios).length * Object.keys(data.densities).length * data.seeds.length;
     let done = 0;
