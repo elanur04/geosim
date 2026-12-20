@@ -3,8 +3,8 @@
 import { PathLayer, PolygonLayer, ScatterplotLayer } from '@deck.gl/layers';
 import { COORDINATE_SYSTEM } from '@deck.gl/core';
 // Asfalt genişliği ve şerit kayması: laneGeometry.js (yol en az simülasyondaki şeritleri taşıyacak genişlikte)
-import { LANE_WIDTH_M, roadWidth } from './laneGeometry';
-import { roadLevel } from '../simulation/roadGraph';
+import { LANE_WIDTH_M, roadWidth } from './laneGeometry.js';
+import { roadLevel } from '../simulation/roadGraph.js';
 
 // Hız eşikleri (m/sn): > 6 akıcı (≈ 22 km/sa), > 2 yavaş, altı kuyruk/duruş
 export const SPEED_CLASSES = [
@@ -193,22 +193,130 @@ function vehicleGroup(vehicles, { bodies, glass, lights }, pickable, followId, s
   ];
 }
 
-// Trafik ışıkları: her sinyalli yaklaşımın dur çizgisi yanında; renk anlık durumdan (0 kırmızı, 1 sarı, 2 yeşil)
+// 3B trafik ışığı: yol kenarında direk, tepesinde 3 lambalı kasa. Kasa yaklaşım yönüne (heading) dik durur ve lambalar
+// yaklaşan araçlara doğru, yani gidiş yönünün tersine bakar. Lambalar kameraya dönük (billboard) disklerdir.
+function signalLayers3d(network, frame, data, sc, suffix, selected) {
+  const k = Math.min(1.6, Math.max(1, sc)), poleH = 4.2 * k, caseH = 1.9 * k, caseW = 0.72 * k, caseD = 0.55 * k, base = poleH - 0.3 * k;
+  const common = { coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS, coordinateOrigin: [network.origin.lon0, network.origin.lat0, 0] };
+  // d.s ışık durumudur (0 kırmızı, 1 sarı, 2 yeşil); yön bileşenleri onu ezmesin diye dirX / dirY adıyla eklenir
+  const parts = data.map(d => {
+    const c = Math.cos(d.heading), s = Math.sin(d.heading), [x, y] = d.p;
+    return { ...d, dirX: c, dirY: s, pole: box(x, y, c, s, 0.07 * k, 0.07 * k, 0.07 * k), housing: box(x, y, c, s, caseD / 2, caseD / 2, caseW / 2).map(([px, py]) => [px, py, base]) };
+  });
+  // Lambalar kasanın iki yüzünde de durur (her bakış açısından aktif lamba yanık görünür)
+  const lamps = parts.flatMap(d => [1, -1].flatMap(side => [0, 1, 2].map(lamp => ({ ...d, lamp, active: d.s === lamp,
+    pos: [d.p[0] - side * d.dirX * (caseD / 2 + 0.14 * k), d.p[1] - side * d.dirY * (caseD / 2 + 0.14 * k), base + caseH * (0.8 - lamp * 0.3)] }))));
+  const active = lamps.filter(l => l.active);
+  return [
+    ...(selected.length ? [new ScatterplotLayer({ ...common, id: `signal-selected${suffix}`, data: selected,
+      getPosition: d => d.p, getRadius: 2.6 * k, radiusUnits: 'meters', radiusMinPixels: 9, filled: false, stroked: true,
+      getLineColor: [110, 231, 255, 240], lineWidthUnits: 'pixels', getLineWidth: 2, pickable: false })] : []),
+    new PolygonLayer({ ...common, id: `signal-pole${suffix}`, data: parts, getPolygon: d => d.pole, extruded: true, getElevation: poleH,
+      filled: true, stroked: false, getFillColor: [78, 88, 96, 255], material: { ambient: 0.5, diffuse: 0.6, shininess: 8 }, pickable: false }),
+    new PolygonLayer({ ...common, id: `signal-case${suffix}`, data: parts, getPolygon: d => d.housing, extruded: true, getElevation: caseH,
+      filled: true, stroked: false, getFillColor: [18, 22, 28, 255], material: { ambient: 0.5, diffuse: 0.7, shininess: 20 },
+      pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 90] }),
+    new ScatterplotLayer({ ...common, id: `signal-glow${suffix}`, data: active, billboard: true, getPosition: d => d.pos, getRadius: 0.95 * k, radiusUnits: 'meters',
+      radiusMinPixels: 11, getFillColor: d => [...SIGNAL_COLORS[d.lamp], 70], pickable: false,
+      updateTriggers: { getFillColor: frame.t, getPosition: frame.t } }),
+    new ScatterplotLayer({ ...common, id: `signal-lamp${suffix}`, data: lamps, billboard: true, getPosition: d => d.pos,
+      getRadius: d => (d.active ? 0.34 * k : 0.22 * k), radiusUnits: 'meters', radiusMinPixels: 4,
+      getFillColor: d => (d.active ? SIGNAL_COLORS[d.lamp] : SIGNAL_DIM[d.lamp]), pickable: true,
+      updateTriggers: { getFillColor: frame.t, getRadius: frame.t } }),
+  ];
+}
+
+// Trafik ışıkları: her sinyalli yaklaşımın dur çizgisi yanında 3 lambalı gövde; aktif lamba parlak yanar
 export const SIGNAL_COLORS = [[232, 64, 52], [246, 196, 60], [76, 214, 120]];
-export function signalLayers(network, frame, zoom, level = null) {
+const SIGNAL_DIM = [[68, 22, 20, 210], [72, 56, 18, 210], [22, 62, 34, 210]];
+export function signalLayers(network, frame, zoom, level = null, opts = {}) {
   const pts = network?.signals;
   if (!pts?.length || !frame?.signals || frame.network !== network.version) return [];
-  const data = pts.map((p, i) => ({ p, s: frame.signals[i] ?? 0, level: network.signalLevels?.[i] ?? 0 })).filter(d => level == null || d.level === level);
+  const meta = network.signalHeadsMeta;
+  const data = pts.map((p, i) => ({
+    p, s: frame.signals[i] ?? 0, level: network.signalLevels?.[i] ?? 0,
+    control: meta?.[i]?.control ?? null, key: meta?.[i]?.key ?? null,
+    source: meta?.[i]?.source ?? null, mode: meta?.[i]?.mode ?? null,
+    approach: meta?.[i]?.approach ?? i, heading: meta?.[i]?.h ?? 0, isSignalHead: true,
+  })).filter(d => level == null || d.level === level);
   if (!data.length) return [];
   const suffix = level == null ? '' : `-${level}`;
+  const sc = Math.min(2, vehicleScale(zoom));
+  const selected = opts.selectedJunctionKey ? data.filter(d => d.key === opts.selectedJunctionKey) : [];
+
+  // 3B görünüm: direk, kasa ve kameraya dönük lambalar (yaklaşan trafiğe bakan yüzde)
+  if (opts.solid && zoom >= 15.8) return signalLayers3d(network, frame, data, sc, suffix, selected);
+
+  // Yakın görünümde 3 lambalı gerçekçi trafik ışığı kutusu; uzakta tek parlak nokta
+  if (zoom >= 15.8) {
+    const br = 0.55 * sc, sp = 1.25 * sc, hw = 0.95 * sc, hh = 2.05 * sc;
+    const cases = data.map(d => ({
+      ...d,
+      polygon: [
+        [d.p[0] - hw, d.p[1] - hh], [d.p[0] + hw, d.p[1] - hh],
+        [d.p[0] + hw, d.p[1] + hh], [d.p[0] - hw, d.p[1] + hh],
+      ],
+    }));
+    // Üst: kırmızı (0), orta: sarı (1), alt: yeşil (2)
+    const bulbs = data.flatMap(d => [0, 1, 2].map(lamp => ({
+      ...d,
+      lamp,
+      pos: [d.p[0], d.p[1] + (1 - lamp) * sp],
+      active: d.s === lamp,
+    })));
+    const activePts = bulbs.filter(b => b.active);
+    return [
+      ...(selected.length ? [new ScatterplotLayer({
+        id: `signal-selected${suffix}`, data: selected,
+        coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS, coordinateOrigin: [network.origin.lon0, network.origin.lat0, 0],
+        getPosition: d => d.p, getRadius: hh + 1.1 * sc, radiusUnits: 'meters', radiusMinPixels: 9,
+        filled: false, stroked: true, getLineColor: [110, 231, 255, 240], lineWidthUnits: 'pixels', getLineWidth: 2, pickable: false,
+      })] : []),
+      new ScatterplotLayer({
+        id: `signal-glow${suffix}`, data: activePts,
+        coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS, coordinateOrigin: [network.origin.lon0, network.origin.lat0, 0],
+        getPosition: d => d.pos, getRadius: br * 2.6, radiusUnits: 'meters', radiusMinPixels: 5,
+        getFillColor: d => [...SIGNAL_COLORS[d.lamp], 80], pickable: false,
+        updateTriggers: { getFillColor: frame.t, getPosition: frame.t },
+      }),
+      new PolygonLayer({
+        id: `signal-case${suffix}`, data: cases,
+        coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS, coordinateOrigin: [network.origin.lon0, network.origin.lat0, 0],
+        getPolygon: d => d.polygon, filled: true, stroked: true,
+        getFillColor: [16, 20, 26, 245],
+        getLineColor: d => (d.source === 'manual' ? [110, 231, 255, 240] : d.mode === 'actuated' ? [120, 239, 197, 210] : d.mode === 'greenWave' ? [90, 167, 214, 210] : [180, 198, 208, 170]),
+        lineWidthUnits: 'pixels', getLineWidth: 1.2, pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 110],
+      }),
+      new ScatterplotLayer({
+        id: `signal-lamp${suffix}`, data: bulbs,
+        coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS, coordinateOrigin: [network.origin.lon0, network.origin.lat0, 0],
+        getPosition: d => d.pos, getRadius: d => (d.active ? br * 1.1 : br * 0.85), radiusUnits: 'meters', radiusMinPixels: 2.2,
+        getFillColor: d => (d.active ? SIGNAL_COLORS[d.lamp] : SIGNAL_DIM[d.lamp]),
+        pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 160],
+        updateTriggers: { getFillColor: frame.t, getRadius: frame.t },
+      }),
+    ];
+  }
+
   const common = { coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS, coordinateOrigin: [network.origin.lon0, network.origin.lat0, 0],
-    data, getPosition: d => d.p, radiusUnits: 'meters', pickable: false };
-  // Yakın görünümde araçtan küçük (≈ 1,6 m çap), uzak görünümde piksel alt sınırıyla okunur
-  const r = 0.8 * Math.min(2, vehicleScale(zoom));
+    data, getPosition: d => d.p, radiusUnits: 'meters' };
+  const r = 1.0 * sc;
   return [
-    new ScatterplotLayer({ ...common, id: `signal-case${suffix}`, getRadius: r + 0.35, radiusMinPixels: 4, getFillColor: [16, 22, 26, 240] }),
-    new ScatterplotLayer({ ...common, id: `signal-lamp${suffix}`, getRadius: r, radiusMinPixels: 3, getFillColor: d => SIGNAL_COLORS[d.s],
-      updateTriggers: { getFillColor: frame.t } }),
+    ...(selected.length ? [new ScatterplotLayer({
+      ...common, id: `signal-selected${suffix}`, data: selected, getRadius: r + 1.2, radiusMinPixels: 8,
+      filled: false, stroked: true, getLineColor: [110, 231, 255, 240], lineWidthUnits: 'pixels', getLineWidth: 2, pickable: false,
+    })] : []),
+    new ScatterplotLayer({
+      ...common, id: `signal-case${suffix}`, getRadius: r + 0.45, radiusMinPixels: 5,
+      getFillColor: [16, 22, 26, 240], stroked: true,
+      getLineColor: d => (d.source === 'manual' ? [110, 231, 255, 220] : d.mode === 'actuated' ? [120, 239, 197, 170] : d.mode === 'greenWave' ? [90, 167, 214, 190] : [180, 198, 208, 150]),
+      lineWidthUnits: 'pixels', getLineWidth: 1.2, pickable: false,
+    }),
+    new ScatterplotLayer({
+      ...common, id: `signal-lamp${suffix}`, getRadius: r, radiusMinPixels: 4,
+      getFillColor: d => SIGNAL_COLORS[d.s], pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 160],
+      updateTriggers: { getFillColor: frame.t },
+    }),
   ];
 }
 
