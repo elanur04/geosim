@@ -8,6 +8,7 @@ import DeckGL from '@deck.gl/react';
 import { GeoJsonLayer, PathLayer, ScatterplotLayer } from '@deck.gl/layers';
 import { FlyToInterpolator, COORDINATE_SYSTEM } from '@deck.gl/core';
 import useTrafficSimulation from '../../simulation/useTrafficSimulation';
+import { signalLayers, stopLineLayers, laneArrowLayers, junctionMarkerLayers } from '../../app/trafficLayers';
 import SimulationPanel from './SimulationPanel';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import useRegionWorkspace from './useRegionWorkspace';
@@ -584,6 +585,14 @@ export default function DeckMapView() {
   // Trafik simülasyonu: fizik Web Worker'da çalışır; burada yalnızca veri verilir ve kareler çizilir.
   const trafficSim = useTrafficSimulation({ roads: roadFeatures, buildings: buildingCollection.features, enabled: roadFeatures.length > 1 });
   const simFrame = trafficSim.frame;
+  const [editingJunctions, setEditingJunctions] = useState(false);
+  const toggleJunctionSignal = useCallback((key, isCurrentlySignal) => {
+    const prev = trafficSim.settings.signalOverrides ?? {};
+    const next = { ...prev };
+    if (next[key]) delete next[key];
+    else next[key] = isCurrentlySignal ? 'unsignalized' : 'signal';
+    trafficSim.configure({ signalOverrides: next });
+  }, [trafficSim]);
 
   const editVertices = useMemo(() => {
     if (!editor.selected || editor.mode !== 'select') return [];
@@ -691,6 +700,9 @@ export default function DeckMapView() {
         onHover:            info => updateHoverTooltip(info.object ? 'Araç' : null),
       }),
     ] : []),
+    // Trafik ışıkları, dur çizgileri ve şerit yön okları
+    ...(trafficSim.network ? stopLineLayers(trafficSim.network, viewState.zoom) : []),
+    ...(trafficSim.network ? laneArrowLayers(trafficSim.network, viewState.zoom) : []),
     // Simülasyon araçları: Worker'dan gelen Float32Array doğrudan GPU özniteliği olarak kullanılır
     // (x, y, yön, hız; graf orijinine göre metre ofseti).
     ...(simFrame && simFrame.count > 0 && ['playing', 'paused'].includes(trafficSim.status) ? [new ScatterplotLayer({
@@ -701,6 +713,8 @@ export default function DeckMapView() {
       getRadius: 2.5, radiusUnits: 'meters', radiusMinPixels: 3,
       getFillColor: [255, 60, 90, 255], pickable: false,
     })] : []),
+    ...(trafficSim.network && simFrame ? signalLayers(trafficSim.network, simFrame, viewState.zoom) : []),
+    ...(trafficSim.network && editingJunctions ? junctionMarkerLayers(trafficSim.network, viewState.zoom, { editingJunctions }) : []),
     ...(editor.selected ? [new GeoJsonLayer({ id: 'selected-feature',
       data: { type: 'FeatureCollection', features: [editor.selected] }, filled: false, stroked: true,
       getLineColor: [255, 255, 255], getLineWidth: 3, lineWidthUnits: 'pixels', pickable: false,
@@ -711,7 +725,7 @@ export default function DeckMapView() {
     new ScatterplotLayer({ id: 'editable-vertices', data: editVertices,
       getPosition: d => d.position, getRadius: 5, radiusUnits: 'pixels',
       getFillColor: [255, 255, 255], getLineColor: [20, 30, 40], stroked: true, lineWidthMinPixels: 1, pickable: true }),
-  ], [roadFeatures, buildingCollection, treeCollection, carCollection, updateHoverTooltip, editor.selected, editVertices, draftCollection, simFrame, trafficSim.status]);
+  ], [roadFeatures, buildingCollection, treeCollection, carCollection, updateHoverTooltip, editor.selected, editVertices, draftCollection, simFrame, trafficSim.status, trafficSim.network, viewState.zoom, editingJunctions]);
 
   return (
     <div className="hud-font" style={{ width: '100vw', height: '100vh', position: 'relative', backgroundColor: '#050914', overflow: 'hidden' }}>
@@ -800,7 +814,15 @@ export default function DeckMapView() {
             onViewStateChange={({ viewState: vs }) => setViewState(vs)}
             controller={{ doubleClickZoom: editor.mode === 'select' }}
             layers={layers}
-            onClick={editor.onMapClick}
+            onClick={(info, event) => {
+              if (info.object?.isSignalHead && info.object.key) { toggleJunctionSignal(info.object.key, true); return; }
+              if (info.object?.isJunctionMarker) {
+                const j = info.object.junction;
+                toggleJunctionSignal(j.clusterKey ?? j.key, j.type === 'signal');
+                return;
+              }
+              editor.onMapClick(info, event);
+            }}
             getCursor={() => editor.mode === 'select' ? 'grab' : 'crosshair'}
             getTooltip={null}
           >
@@ -1089,7 +1111,8 @@ export default function DeckMapView() {
         <RegionEditor editor={editor} collection={geoJson} tooltip={tooltip} />
       </div>
 
-      <SimulationPanel sim={trafficSim} hasData={roadFeatures.length > 1} />
+      <SimulationPanel sim={trafficSim} hasData={roadFeatures.length > 1}
+        editingJunctions={editingJunctions} onToggleJunctionEdit={() => setEditingJunctions(v => !v)} />
 
     </div>
   );
