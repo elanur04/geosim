@@ -92,16 +92,19 @@ paket kurulumları yalnızca ilk çalıştırmada gereklidir. macOS/Linux'ta ort
 
 ## Kullanım
 
-1. Açılışta **Fatih / Balat** bölgesi analiz edilerek yüklenir.
-2. Sol panelden yer arayabilir, koordinat girebilir veya hazır bölgelerden birini
-   seçebilirsiniz. Seçilen bölgede önce OSM binaları ve yollar hemen çizilir, ardından
-   uydu görüntüsü yapay zekâ ile taranır ve eksik binalar eklenir (~15–30 sn).
-3. Haritada binalar kaynağa göre renklendirilir: mavi OSM, yeşil yapay zekâ ile
-   eklenen, sarı elle çizilen binalar; turuncu çizgiler yol ağıdır.
-4. Sağ panelden bina/yol seçip düzenleyebilir, yeni nesne çizebilir ve çalışma alanını
-   kaydedebilirsiniz.
-5. **Trafik Simülasyonu** düğmesiyle senaryo, araç yoğunluğu ve oynatma hızını seçip
-   simülasyonu başlatabilirsiniz.
+Açılışta **İstanbul / Balat** bölgesi analiz edilir. Sol menüdeki 16 ekran dört gruptadır:
+
+| Grup | Ekranlar | Ne yapılır |
+|---|---|---|
+| Çalışma alanı | 01–04 | Bölge ve alan seçimi, hibrit bina analizi, harita düzenleme |
+| Simülasyon | 05–09 | Alanı simülasyona aktarma, senaryo tasarımı, trafik simülasyonu, karşılaştırma, deney merkezi |
+| Araştırma | 10–13 | Kör referans çizimi, model ve eşik doğrulama, doğruluk analizi, geometri kontrolü |
+| Kayıtlar | 14–16 | Arşiv (internetsiz açma dahil), performans ölçümü, rapor ve dışa aktarma |
+
+- S1 (kapatılacak sokak) ve S2 (yeni yol) senaryo stüdyosunda kullanıcı tarafından kurulur; yeni yol haritaya serbest çizilir.
+- Senaryonun etkisi seyahat süresi, akış, kuyruk uzunluğu ve taşan sokaklarla gösterilir.
+- Binalar kaynağa göre renklendirilir: mavi OSM, yeşil yapay zekâ, sarı elle çizilen.
+- Çizim hızı, trafik ekranındaki **500 araç FPS testi** ile ölçülür; sonuç performans ekranında saklanır.
 
 ## Proje yapısı
 
@@ -114,11 +117,16 @@ backend/                    FastAPI sunucusu
   building_models.py        Model sağlayıcıları (Roboflow; isteğe bağlı yerel modeller)
   regions.py                Kayıtlı çalışma alanları (SQLite, sürümlü)
   analysis_archive.py       Analiz girdilerinin arşivlenmesi
-  evaluate_buildings.py     Elle çizilmiş referansa göre doğruluk (F1) değerlendirmesi
+  references.py             Referans çizimlerinin sürümlü kaydı
+  roboflow_reference.py     Roboflow'da elle denetlenen etiketleri referansa aktarma
+  evaluate_buildings.py     Referansa göre doğruluk (F1) değerlendirmesi
+  analyze_traffic.py        Trafik deneyinin istatistik analizi
   verification/             Bartın ve İstanbul deney çıktıları
   test_*.py                 Birim testleri
 frontend/                   React + Vite + deck.gl arayüzü
-  src/components/map/       Harita, düzenleme ve simülasyon panelleri
+  src/screens/              16 ekran
+  src/app/                  Çalışma alanı durumu, harita, rapor ve ortak bileşenler
+  src/components/map/       Referans çizimi ve bölge kaydı bileşenleri
   src/simulation/           Trafik simülasyonu (graf, IDM, rotalama, talep, senaryolar)
   tests/                    Simülasyon ve düzenleme testleri
   scripts/                  Komut satırından toplu simülasyon deneyleri
