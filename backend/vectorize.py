@@ -1833,6 +1833,68 @@ OSM_FRAGMENT_INSIDE      = 0.70  # AI binasının içinde kalan OSM poligonu, ay
 # dondurulmalı ve sonuç raporunda hibrit kuralının parçası olarak belirtilmelidir.
 AI_GAPFILL_MIN_AREA_M2    = 35.0  # Bundan küçük tespitler (araç, büfe, ağaç tepesi) bina sayılmaz
 AI_GAPFILL_MAX_VEGETATION = 0.40  # Poligon piksellerinin bu orandan fazlası bitki örtüsüyse eklenmez
+# İçinden yol geçen AI binası eklenmez (ör. Metrobüs / E-5 koridorundaki yanlış tespit). Ölçüt yol orta çizgisinin
+# poligon içinde kalan uzunluğu: tek yolda bu kadar ya da tüm yollarda toplam ROAD_CROSS_TOTAL_M'den fazlası.
+# Tünel, üstü kapalı geçit ve yer altı yolları sayılmaz (binanın altından geçebilirler); bina kenarına değen
+# kısa servis yolu / garaj girişi eşiğin altında kalır.
+AI_GAPFILL_MAX_ROAD_CROSS_M = 8.0
+AI_GAPFILL_MAX_ROAD_TOTAL_M = 12.0
+
+
+def _road_lines_for_crossing(osm_roads):
+    """Bina içinden geçişi sayılacak yol çizgileri (tünel / kapalı / yer altı hariç)."""
+    from shapely.geometry import shape
+    lines = []
+    for rf in osm_roads or []:
+        props = rf.get("properties") or {}
+        if str(props.get("tunnel") or "no") not in ("no", "", "None") or str(props.get("covered") or "no") == "yes":
+            continue
+        try:
+            if float(props.get("layer") or 0) < 0:
+                continue
+        except (TypeError, ValueError):
+            pass
+        try:
+            g = shape(rf["geometry"])
+        except Exception:
+            continue
+        if not g.is_empty and g.geom_type in ("LineString", "MultiLineString"):
+            lines.append(g)
+    return lines
+
+
+def road_crossing_rejection(geom, road_lines, road_tree=None) -> bool:
+    """Poligonun içinden bir yol geçiyorsa True (eşikler: AI_GAPFILL_MAX_ROAD_CROSS_M / _TOTAL_M)."""
+    if not road_lines:
+        return False
+    lat = geom.centroid.y
+    kx, ky = 111_320.0 * math.cos(math.radians(lat)), 111_320.0
+    def length_m(g):
+        if g.is_empty:
+            return 0.0
+        parts = getattr(g, "geoms", [g])
+        total = 0.0
+        for part in parts:
+            if part.geom_type != "LineString":
+                continue
+            c = list(part.coords)
+            total += sum(math.hypot((c[i + 1][0] - c[i][0]) * kx, (c[i + 1][1] - c[i][1]) * ky) for i in range(len(c) - 1))
+        return total
+    # Kenardan 1 m içerisi: duvarın üstünden / dibinden geçen (OSM'de biraz kaymış) yol çizgisi sayılmaz
+    core = geom.buffer(-1.0 / ky)
+    if core.is_empty:
+        return False
+    idx = road_tree.query(core) if road_tree is not None else range(len(road_lines))
+    total = 0.0
+    for i in idx:
+        line = road_lines[int(i)]
+        if not line.intersects(core):
+            continue
+        inside = length_m(line.intersection(core))
+        if inside > AI_GAPFILL_MAX_ROAD_CROSS_M:
+            return True
+        total += inside
+    return total > AI_GAPFILL_MAX_ROAD_TOTAL_M
 VEGETATION_EXG_MIN        = 0.05  # Normalize fazla yeşil indeksi (2G-R-B)/(R+G+B) eşiği
 
 
@@ -1909,8 +1971,10 @@ def merge_hybrid_buildings(
 
     if image is not None and not isinstance(image, np.ndarray):
         image = np.asarray(image.convert("RGB") if hasattr(image, "convert") else image)  # bir kez dönüştür
+    road_lines = _road_lines_for_crossing(osm_roads)
+    road_tree = STRtree(road_lines) if road_lines else None
     if stats is not None:
-        stats.update({"rejected_small": 0, "rejected_vegetation": 0, "added": 0,
+        stats.update({"rejected_small": 0, "rejected_vegetation": 0, "rejected_road": 0, "added": 0,
                       "min_area_m2": min_area_m2, "max_vegetation": max_vegetation,
                       "vegetation_checked": image is not None})
 
@@ -1935,7 +1999,8 @@ def merge_hybrid_buildings(
             if float(f.get("properties", {}).get("ai_confidence") or 0) < min_gapfill_conf:
                 continue
             try:
-                reason = gapfill_rejection(shape(f["geometry"]))
+                g = shape(f["geometry"])
+                reason = gapfill_rejection(g) or ("rejected_road" if road_crossing_rejection(g, road_lines, road_tree) else None)
             except Exception:
                 continue
             if reason:
@@ -2068,6 +2133,11 @@ def merge_hybrid_buildings(
                         cand_g = mrr
                     elif len(diff_g.exterior.coords) >= 5:
                         cand_g = diff_g
+
+        # Kırpmadan sonra hâlâ içinden yol geçiyorsa bina değildir (yol parçaladığı için kırpma başarısız olabilir)
+        if road_crossing_rejection(cand_g, road_lines, road_tree):
+            count("rejected_road")
+            continue
 
         candidates.append((rf_c, rf_f, cand_g))
 

@@ -65,7 +65,7 @@ def archive_analysis(*, request, payload, image, osm_features, ai_features, mode
                 "weights_sha256": meta.get("weights_sha256"),
                 "processing_profile": meta.get("processing_profile", "legacy"),
                 "pipeline_version": meta.get("pipeline_version", "legacy"),
-                "osm_timestamp": meta.get("osm_timestamp"), "imagery_acquisition_date": None,
+                "osm_timestamp": meta.get("osm_timestamp"), "imagery_source": meta.get("imagery_source"), "imagery_acquisition_date": None,
                 "osm_from_snapshot": meta.get("osm_from_snapshot", False),
                 "osm_snapshot_sha256": meta.get("osm_snapshot_sha256"),
                 "osm_layer_source": meta.get("osm_layer_source"), "osm_mvt_status": meta.get("osm_mvt_status"),

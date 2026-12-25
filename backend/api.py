@@ -12,6 +12,7 @@ Aktif Uç Noktalar:
 import asyncio
 import copy
 import io
+import math
 import os
 import time
 import httpx
@@ -27,8 +28,10 @@ from building_models import scan_buildings, model_info
 from prediction_pipeline import PIPELINE_VERSION
 from osm_source import fetch_osm_source, supplement_buildings
 from regions import router as regions_router
+from experiments import router as experiments_router
 from analysis_archive import router as archive_router, archive_analysis
 from references import router as references_router
+from scenery import router as scenery_router
 from vectorize import (
     scan_satellite_image_roboflow,
     _split_and_recover_satellite_roofs,
@@ -37,6 +40,7 @@ from vectorize import (
     fetch_osm_roads_overpass,
     merge_hybrid_buildings,
     estimate_osm_offset,
+    shift_features,
     get_mapbox_bounding_box,
     MAIN_IMAGE_W,
     MAIN_IMAGE_H,
@@ -50,6 +54,10 @@ MAPBOX_ACCESS_TOKEN = os.getenv("MAPBOX_ACCESS_TOKEN", "")
 MAPBOX_IMAGE_W      = MAIN_IMAGE_W   # 1280 px
 MAPBOX_IMAGE_H      = MAIN_IMAGE_H   # 1280 px
 MAPBOX_STYLE        = "satellite-v9"
+# Mapbox bu kodlarla reddederse (kota, ödeme ya da anahtar) uydu görüntüsü Esri'den alınır
+MAPBOX_REFUSED      = {401, 402, 403, 429}
+ESRI_EXPORT_URL     = "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export"
+ESRI_TIMEOUT_S      = 40.0  # 2560 px görüntünün ilk üretimi ~17 sn sürebiliyor
 
 # Model binaları ~0.22 m/piksel çözünürlükte (efektif zoom ~18) iyi buluyor; zoom 17 @1x
 # görüntüde (~0.45 m/px) özellikle bitişik nizam binaları kaçırıyordu. Düşük zoom'da
@@ -61,7 +69,7 @@ AI_TILE_OVERLAP = 128
 # Kalıcı HTTP istemcisi ve analiz önbelleği
 _ASYNC_HTTP_CLIENT: httpx.AsyncClient | None = None
 _ANALYZE_CACHE: dict[tuple, tuple[float, dict]] = {}
-_SAT_IMAGE_CACHE: dict[tuple, tuple[float, Image.Image]] = {}
+_SAT_IMAGE_CACHE: dict[tuple, tuple[float, Image.Image, str]] = {}
 _ANALYZE_CACHE_TTL_S = 300.0
 # Overpass sunucularına (paralel) toplam bekleme süresi; ilk başarılı yanıt yerel arşive yazılır,
 # aynı bölge sonraki analizlerde ağa gitmeden okunur.
@@ -78,22 +86,29 @@ def _get_async_client() -> httpx.AsyncClient:
     return _ASYNC_HTTP_CLIENT
 
 
-async def _warmup_default_regions():
-    """Açılışta varsayılan harita merkezini ve hazır test bölgelerini arka planda önbelleğe alır."""
-    if not MAPBOX_ACCESS_TOKEN or MAPBOX_ACCESS_TOKEN.startswith("TODO"):
-        return
-    preset_coords = [
-        (41.0082, 28.9784, 16.5),
-        (41.0295, 28.9485, 17.0),
-        (40.9855, 29.0275, 17.0),
-        (41.0055, 28.9765, 17.0),
-    ]
-    for lat, lon, zm in preset_coords:
-        try:
-            b = get_mapbox_bounding_box(lat, lon, zm, MAPBOX_IMAGE_W, MAPBOX_IMAGE_H)
-            await asyncio.to_thread(fetch_mapbox_osm_vectors, b, MAPBOX_ACCESS_TOKEN)
-        except Exception:
-            pass
+def _mercator(lat: float, lon: float) -> tuple[float, float]:
+    radius = 6378137.0
+    return radius * math.radians(lon), radius * math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))
+
+
+async def _fetch_satellite(url: str, bounds: dict, size: tuple[int, int]) -> tuple[Image.Image | None, str, str | None]:
+    """(görüntü, kaynak, hata) döndürür. Mapbox reddederse aynı sınırlar aynı boyutta Esri'den istenir."""
+    client = _get_async_client()
+    resp = await client.get(url)
+    source = "mapbox"
+    if resp.status_code in MAPBOX_REFUSED:
+        print(f"[UYARI] Mapbox goruntuyu reddetti (HTTP {resp.status_code}); Esri kullaniliyor.")
+        source = "esri"
+        west, south = _mercator(bounds["south"], bounds["west"])
+        east, north = _mercator(bounds["north"], bounds["east"])
+        resp = await client.get(ESRI_EXPORT_URL, timeout=ESRI_TIMEOUT_S, params={
+            "bbox": f"{west},{south},{east},{north}", "bboxSR": 3857, "imageSR": 3857,
+            "size": f"{size[0]},{size[1]}", "format": "jpg", "f": "image"})
+    # Esri hatayı 200 koduyla ve JSON olarak da verebilir
+    if resp.status_code != 200 or (source == "esri" and not resp.headers.get("content-type", "").startswith("image/")):
+        prefix = "Mapbox reddetti, Esri yedeği de" if source == "esri" else "Uydu görüntüsü"
+        return None, source, f"{prefix} alınamadı (HTTP {resp.status_code})."
+    return Image.open(io.BytesIO(resp.content)).convert("RGB"), source, None
 
 
 # ── Uygulama Lifespan ─────────────────────────────────────────────────────────
@@ -101,9 +116,7 @@ async def _warmup_default_regions():
 async def lifespan(app: FastAPI):
     print("GeoSim API baslatiliyor...")
     print(f"[HAZIR] Aktif Hibrit Bina & Yol Motoru (OSM Vektor + Roboflow AI: {ROBOFLOW_MODEL_ID})")
-    warmup_task = asyncio.create_task(_warmup_default_regions())
     yield
-    warmup_task.cancel()
     global _ASYNC_HTTP_CLIENT
     if _ASYNC_HTTP_CLIENT is not None and not _ASYNC_HTTP_CLIENT.is_closed:
         await _ASYNC_HTTP_CLIENT.aclose()
@@ -112,8 +125,10 @@ async def lifespan(app: FastAPI):
 # ── FastAPI ───────────────────────────────────────────────────────────────────
 app = FastAPI(title="GeoSim API", version="3.0.0", lifespan=lifespan)
 app.include_router(regions_router)
+app.include_router(experiments_router)
 app.include_router(archive_router)
 app.include_router(references_router)
+app.include_router(scenery_router)
 
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(
@@ -131,9 +146,10 @@ class AnalyzeRequest(BaseModel):
     longitude:  float = Field(ge=-180, le=180)
     zoom:       float = Field(ge=14, le=20)
     confidence: float = Field(default=0.25, ge=0, le=1)
-    model_provider: Literal["roboflow", "geoai", "yolo"] = "roboflow"
+    model_provider: Literal["roboflow", "geoai", "yolo", "dinov3"] = "roboflow"
     processing_profile: Literal["conservative", "raw", "legacy"] = "conservative"
     include_ai: bool  = True   # False ise yalnızca hızlı OSM/MVT vektör katmanını döndürür
+    align_osm_offset: bool = False  # True ise FFT çatı-zemin kayması hibrit katmana uygulanır (ham OSM arşivi korunur)
 
 
 class RoadsRequest(BaseModel):
@@ -173,7 +189,7 @@ async def analyze(req: AnalyzeRequest):
     scan_zoom = round(scan_zoom, 1)
 
     selected_model = model_info(req.model_provider)
-    cache_key = (req.latitude, req.longitude, scan_zoom, req.confidence, bool(req.include_ai),
+    cache_key = (req.latitude, req.longitude, scan_zoom, req.confidence, bool(req.include_ai), bool(req.align_osm_offset),
                  req.model_provider, req.processing_profile, selected_model.get("weights_sha256"), PIPELINE_VERSION)
     now_mono = time.monotonic()
     cached_resp = _ANALYZE_CACHE.get(cache_key)
@@ -214,6 +230,7 @@ async def analyze(req: AnalyzeRequest):
 
     roboflow_features = []
     satellite_img = None
+    imagery_source = None
     roboflow_error = None
     roboflow_res = {}
 
@@ -226,7 +243,7 @@ async def analyze(req: AnalyzeRequest):
     if req.include_ai and selected_model["ready"]:
         cached_img = _SAT_IMAGE_CACHE.get(img_cache_key)
         if cached_img is not None and (time.monotonic() - cached_img[0]) < _ANALYZE_CACHE_TTL_S:
-            satellite_img = cached_img[1].copy()
+            satellite_img, imagery_source = cached_img[1].copy(), cached_img[2]
             timings["mapbox_image_s"] = 0.0
         else:
             mapbox_url = (
@@ -237,21 +254,17 @@ async def analyze(req: AnalyzeRequest):
             )
             t0 = time.perf_counter()
             try:
-                client = _get_async_client()
-                resp = await client.get(mapbox_url)
-                if resp.status_code == 200:
-                    satellite_img = Image.open(io.BytesIO(resp.content)).convert("RGB")
+                satellite_img, imagery_source, roboflow_error = await _fetch_satellite(mapbox_url, bounds, (scan_w, scan_h))
+                if satellite_img is not None:
                     if satellite_img.size != (scan_w, scan_h):
                         satellite_img = satellite_img.resize((scan_w, scan_h), Image.Resampling.LANCZOS)
-                    _SAT_IMAGE_CACHE[img_cache_key] = (time.monotonic(), satellite_img)
-                elif req.include_ai:
-                    roboflow_error = f"Uydu görüntüsü alınamadı (HTTP {resp.status_code})."
+                    _SAT_IMAGE_CACHE[img_cache_key] = (time.monotonic(), satellite_img, imagery_source)
                 timings["mapbox_image_s"] = round(time.perf_counter() - t0, 3)
             except Exception as img_err:
                 if req.include_ai:
                     roboflow_error = f"Uydu görüntüsü alınamadı ({type(img_err).__name__})."
                 timings["mapbox_image_s"] = round(time.perf_counter() - t0, 3)
-                print(f"[UYARI] Mapbox static goruntu hatasi: {img_err}")
+                print(f"[UYARI] Uydu goruntusu hatasi: {type(img_err).__name__}")
 
         if satellite_img is not None:
             if satellite_img.size != (scan_w, scan_h):
@@ -316,14 +329,19 @@ async def analyze(req: AnalyzeRequest):
 
     t0 = time.perf_counter()
     osm_offset = None
+    osm_offset_applied = False
     gapfill_stats = {}
     # Yalnızca OSM sonucu, hibrit birleştirmeden etkilenmesin diye kopyalanır.
     osm_baseline = copy.deepcopy(osm_buildings + osm_roads)
     if roboflow_features:
-        # Çatı kayması ölçülür; simülasyonda kullanılan zemin ayak izleri kaydırılmaz.
+        # Çatı kayması ölçülür; align_osm_offset açıksa hibrit katman uydu çatısına hizalanır (arşivdeki ham OSM korunur).
         osm_offset = estimate_osm_offset(osm_buildings, roboflow_features, bounds)
+        osm_for_merge = osm_buildings
+        if req.align_osm_offset and osm_offset is not None:
+            osm_for_merge = shift_features(copy.deepcopy(osm_buildings), osm_offset[0], osm_offset[1])
+            osm_offset_applied = True
         hybrid_buildings = merge_hybrid_buildings(
-            osm_buildings,
+            osm_for_merge,
             copy.deepcopy(roboflow_features),
             min_gapfill_conf=req.confidence,
             osm_roads=osm_roads,
@@ -368,8 +386,9 @@ async def analyze(req: AnalyzeRequest):
             "coverage_verified": False,
             "review_status": "unreviewed",
             "osm_offset_m": {"east": osm_offset[2], "north": osm_offset[3]} if osm_offset else None,
-            "osm_offset_applied": False,
+            "osm_offset_applied": osm_offset_applied,
             "hybrid_gapfill": gapfill_stats or None,
+            "imagery_source": imagery_source if satellite_img is not None else None,
             "ai_scan_scale": scale if req.include_ai else None,
             "total_features": len(final_features),
             "roboflow_error": roboflow_error,
@@ -615,7 +634,7 @@ async def roboflow_status():
 async def model_status():
     """Sistem ve model hazırlık durumunu döndürür."""
     return {
-        "providers": [model_info(name) for name in ("roboflow", "geoai", "yolo")],
+        "providers": [model_info(name) for name in ("dinov3", "roboflow", "geoai", "yolo")],
         "default_processing_profile": "conservative",
         "pipeline_version": PIPELINE_VERSION,
         "mapbox_configured": bool(MAPBOX_ACCESS_TOKEN) and not MAPBOX_ACCESS_TOKEN.startswith("TODO"),

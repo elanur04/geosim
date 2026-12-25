@@ -4,7 +4,7 @@ import unittest
 
 import numpy as np
 from PIL import Image
-from shapely.geometry import box, mapping
+from shapely.geometry import LineString, box, mapping
 
 from vectorize import merge_hybrid_buildings, polygon_vegetation_fraction
 
@@ -64,6 +64,51 @@ class GapfillFilterTests(unittest.TestCase):
         merged = merge_hybrid_buildings([], [self.roof, self.tree, self.tiny], min_gapfill_conf=0.4,
                                         bounds=BOUNDS, image=image_left_red_right_green())
         self.assertEqual(len(merged), 1)
+
+
+def road(coords, **props):
+    return {"type": "Feature", "id": f"r_{id(coords)}", "geometry": mapping(LineString(coords)),
+            "properties": {"type": "road", "highway": "service", "width": 3, **props}}
+
+
+class RoadCrossingTests(unittest.TestCase):
+    """İçinden yol geçen YZ binası eklenmez (Metrobüs koridorundaki yanlış tespit). Kenara değen yol, kısa giriş
+    yolu ve tünel engel değildir."""
+
+    def setUp(self):
+        self.osm = [feature(box(32.0001, 41.0001, 32.0002, 41.0002), source="osm")]
+        self.roof = feature(box(32.0001, 41.0004, 32.0004, 41.0006))  # ~25 m x 22 m
+
+    def merged(self, roads):
+        stats = {}
+        out = merge_hybrid_buildings(copy.deepcopy(self.osm), [copy.deepcopy(self.roof)], min_gapfill_conf=0.4,
+                                     osm_roads=roads, bounds=BOUNDS, stats=stats)
+        return sum(f["properties"]["source"] != "osm" for f in out), stats
+
+    def test_road_through_building_is_rejected(self):
+        added, stats = self.merged([road([(32.0000, 41.0005), (32.0005, 41.0005)])])
+        self.assertEqual(added, 0)
+        self.assertEqual(stats["rejected_road"], 1)
+
+    def test_several_parallel_lanes_are_rejected_even_if_each_is_short_overall(self):
+        lanes = [road([(32.00025 + k * 0.00004, 41.0003), (32.00025 + k * 0.00004, 41.0007)]) for k in range(3)]
+        added, stats = self.merged(lanes)
+        self.assertEqual(added, 0)
+        self.assertEqual(stats["rejected_road"], 1)
+
+    def test_road_along_wall_short_driveway_and_tunnel_are_kept(self):
+        along_wall = road([(32.0000, 41.0006), (32.0005, 41.0006)])                 # duvarın üstünden
+        driveway = road([(32.0002, 41.0003), (32.0002, 41.000445)])                  # ~5 m içeri giren giriş yolu
+        tunnel = road([(32.0000, 41.0005), (32.0005, 41.0005)], tunnel="yes")        # binanın altından
+        for roads in ([along_wall], [driveway], [tunnel]):
+            added, stats = self.merged(roads)
+            self.assertEqual(added, 1, roads[0]["properties"])
+            self.assertEqual(stats["rejected_road"], 0)
+
+    def test_rule_also_applies_when_osm_is_empty(self):
+        out = merge_hybrid_buildings([], [copy.deepcopy(self.roof)], min_gapfill_conf=0.4, bounds=BOUNDS,
+                                     osm_roads=[road([(32.0000, 41.0005), (32.0005, 41.0005)])])
+        self.assertEqual(out, [])
 
 
 if __name__ == "__main__":

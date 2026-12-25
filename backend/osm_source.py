@@ -103,6 +103,22 @@ def parse_osm(data, bounds):
             or tags.get("crossing:signals") == "yes"
     signal_ids = {el["id"] for el in elements
                   if el.get("type") == "node" and _is_signal(el.get("tags") or {})}
+    # Dönüş yasakları (type=restriction): from yolu → via düğümü → to yolu. Yalnız düğüm üzerinden olanlar alınır;
+    # 'from' yolunun özelliğine eklenir, simülasyon rotası bu hareketleri yapmaz (no_*) ya da yalnız bunu yapar (only_*).
+    restrictions = {}
+    for el in elements:
+        tags = el.get("tags") or {}
+        kind = tags.get("restriction:motorcar") or tags.get("restriction")
+        if el.get("type") != "relation" or tags.get("type") != "restriction" or not kind:
+            continue
+        roles = {}
+        for m in el.get("members", []):
+            roles.setdefault(m.get("role"), []).append(m)
+        frm, via, to = roles.get("from", []), roles.get("via", []), roles.get("to", [])
+        if len(frm) != 1 or len(via) != 1 or len(to) != 1 or via[0].get("type") != "node" \
+                or frm[0].get("type") != "way" or to[0].get("type") != "way":
+            continue
+        restrictions.setdefault(frm[0]["ref"], []).append({"via": via[0]["ref"], "to": to[0]["ref"], "kind": kind})
 
     def coords(geometry):
         return [(p["lon"], p["lat"]) for p in geometry or [] if "lon" in p and "lat" in p]
@@ -124,6 +140,7 @@ def parse_osm(data, bounds):
                     "lanes": tags.get("lanes"), "lanes:forward": tags.get("lanes:forward"),
                     "lanes:backward": tags.get("lanes:backward"), "maxspeed": tags.get("maxspeed"),
                     "junction": tags.get("junction"),  # rotari = tek yön (trafik simülasyonu için)
+                    "turn_restrictions": restrictions.get(el["id"], []) if el["type"] == "way" else [],
                     "width": _number(tags.get("width")) or 3, "color": [255, 140, 0],
                 }})
         if (not tags.get("building") or tags["building"] == "no"
@@ -177,7 +194,7 @@ def fetch_osm_source(bounds, refresh=False, network_timeout=35.0):
     query = (f'[out:json][timeout:{query_timeout}];(way["building"]{bbox};'
              f'relation["building"]["type"="multipolygon"]{bbox};way{OVERPASS_ROAD_FILTER}{bbox};'
              f'node["highway"="traffic_signals"]{bbox};node["crossing"="traffic_signals"]{bbox};'
-             f'node["crossing:signals"="yes"]{bbox};);out body geom;')
+             f'node["crossing:signals"="yes"]{bbox};relation["type"="restriction"]{bbox};);out body geom;')
 
     def ask(url):
         response = requests.post(url, data={"data": query}, timeout=(min(3, network_timeout), network_timeout),

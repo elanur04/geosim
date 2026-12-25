@@ -98,6 +98,22 @@ class RegionTests(unittest.TestCase):
         self.assertEqual(saved['osm_nodes'], [1, 2])
         self.assertEqual(saved['layer'], '1')
 
+    def test_rename_creates_new_revision_and_delete_removes_all(self):
+        self.assertEqual(self.save().status_code, 200)
+        renamed = self.client.patch('/api/regions/test/name', json={"revision": 1, "name": "  Yeni ad "})
+        self.assertEqual(renamed.status_code, 200)
+        self.assertEqual((renamed.json()['name'], renamed.json()['revision']), ('Yeni ad', 2))
+        self.assertEqual(self.client.patch('/api/regions/test/name', json={"revision": 1, "name": "x"}).status_code, 409)
+        self.assertEqual(self.client.get('/api/regions/test').json()['collection']['features'][0]['id'], 'building_1')
+        self.assertEqual(self.client.delete('/api/regions/test').json()['revisions'], 2)
+        self.assertEqual(self.client.get('/api/regions/test').status_code, 404)
+        self.assertEqual(self.client.delete('/api/regions/test').status_code, 404)
+
+    def test_deleted_bartin_is_not_reseeded(self):
+        self.client.get('/api/regions')
+        self.assertEqual(self.client.delete('/api/regions/bartin').status_code, 200)
+        self.assertNotIn('bartin', [r['id'] for r in self.client.get('/api/regions').json()['regions']])
+
     def test_bad_metadata_and_dimensions_return_validation_errors(self):
         data = sample_collection()
         data['meta'] = None

@@ -19,6 +19,11 @@ DB_PATH = Path(os.getenv("GEOSIM_REGIONS_DB", str(ROOT / "data" / "regions.sqlit
 router = APIRouter(prefix="/api/regions", tags=["Saved study areas"])
 
 
+class RegionRename(BaseModel):
+    revision: int = Field(ge=1)
+    name: str = Field(min_length=1, max_length=160)
+
+
 class RegionSave(BaseModel):
     revision: int = Field(ge=0)
     name: str = Field(min_length=1, max_length=160)
@@ -31,6 +36,7 @@ def _connect():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(DB_PATH, timeout=10)
     db.execute("CREATE TABLE IF NOT EXISTS regions (id TEXT, revision INTEGER, payload TEXT NOT NULL, PRIMARY KEY(id, revision))")
+    db.execute("CREATE TABLE IF NOT EXISTS deleted_regions (id TEXT PRIMARY KEY)")
     try:
         with db:
             yield db
@@ -144,7 +150,7 @@ def _load(db, region_id):
 
 
 def _seed_bartin(db):
-    if _load(db, "bartin") is not None:
+    if _load(db, "bartin") is not None or db.execute("SELECT 1 FROM deleted_regions WHERE id='bartin'").fetchone():
         return
     path = ROOT / "verification" / "bartin-source.geojson"
     if not path.exists():
@@ -202,3 +208,36 @@ def save_region(region_id: str, req: RegionSave):
                    "quality": quality_report(collection, req.coverage_reviewed)}
         db.execute("INSERT INTO regions VALUES(?,?,?)", (region_id, revision + 1, json.dumps(payload, ensure_ascii=False)))
     return payload
+
+
+@router.patch("/{region_id}/name")
+def rename_region(region_id: str, req: RegionRename):
+    """Yalnız adı değiştirir; geometri aynı kalır, yeni sürüm olarak kaydedilir (eski sürümler korunur)."""
+    _check_id(region_id)
+    name = req.name.strip()
+    if not name:
+        raise HTTPException(422, "Çalışma alanı adı boş olamaz.")
+    with _connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        current = _load(db, region_id)
+        if current is None:
+            raise HTTPException(404, "Kayıtlı bölge bulunamadı.")
+        if req.revision != current["revision"]:
+            raise HTTPException(409, "Bölge başka bir oturumda değişti. Listeyi yenileyin.")
+        payload = {**current, "name": name, "revision": current["revision"] + 1,
+                   "updated_at": datetime.now(timezone.utc).isoformat()}
+        db.execute("INSERT INTO regions VALUES(?,?,?)", (region_id, payload["revision"], json.dumps(payload, ensure_ascii=False)))
+    return {k: payload[k] for k in ("id", "name", "revision", "updated_at", "quality")}
+
+
+@router.delete("/{region_id}")
+def delete_region(region_id: str):
+    """Çalışma alanını tüm sürümleriyle siler."""
+    _check_id(region_id)
+    with _connect() as db:
+        count = db.execute("DELETE FROM regions WHERE id=?", (region_id,)).rowcount
+        if region_id == "bartin":
+            db.execute("INSERT OR IGNORE INTO deleted_regions VALUES('bartin')")
+    if not count and region_id != "bartin":
+        raise HTTPException(404, "Kayıtlı bölge bulunamadı.")
+    return {"deleted": region_id, "revisions": count}
