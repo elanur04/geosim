@@ -14,10 +14,10 @@ export default function Screen05Transfer() {
   if (!t) {
     return (
       <>
-        <Steps items={['Alan seçildi', 'Aktarım kontrolü', 'Senaryo hazırla', 'Simülasyonu aç']} current={ws.area ? 1 : 0} />
+        <Steps items={[ws.area ? 'Alan seçildi' : 'Alan seç', 'Aktarım kontrolü', 'Senaryo hazırla', 'Simülasyonu aç']} current={ws.area ? 1 : 0} />
         <Panel>
           <Empty action={ws.area
-            ? <Button primary onClick={() => ws.transferArea()}>{ws.regionName} / {ws.area.id} alanını aktar →</Button>
+            ? <Button primary onClick={() => ws.transferArea()}>{ws.areaName} / {ws.area.id} alanını aktar →</Button>
             : <Button primary onClick={() => ws.setScreen(2)}>Haritada alan seç →</Button>}>
             {ws.area ? `Seçili alan hazır: ${fmt.int(ws.areaContent?.buildings.length)} bina, ${fmt.int(ws.areaContent?.roads.length)} yol parçası.` : 'Henüz simülasyona aktarılmış bir çalışma alanı yok.'}
             <br />Aktarımda alan sınırı, bina/yol geometrisi ve harita sürümü ayrı bir kopya olarak dondurulur.

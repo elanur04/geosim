@@ -179,3 +179,24 @@ test('saveNew refuses an empty name without calling the backend', async () => {
   assert.equal(called, false);
   assert.match(state.error, /ad/);
 });
+
+test('kayıtlı alan açılınca önceki alana ait kopyalar temizlenir; açılamazsa hiçbir şey silinmez', async () => {
+  dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost' });
+  globalThis.window = dom.window; globalThis.document = dom.window.document;
+  const opened = [], noop = () => {};
+  function Harness() {
+    const [geoJson, setGeoJson] = useState(initial), [, setRoads] = useState(null);
+    state = useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJson: setRoads, setViewState: noop, setError: noop, setActiveRegionName: noop, cancelAnalysis: noop,
+      backendUrl: 'http://localhost:8000', onOpen: r => opened.push(r.id) });
+    return null;
+  }
+  root = createRoot(document.getElementById('root'));
+  await act(() => root.render(React.createElement(Harness)));
+  const data = { id: 'b', name: 'B', revision: 2, quality: { coverage_reviewed: false }, collection: initial() };
+  globalThis.fetch = async url => (url.endsWith('/b') ? { ok: true, json: async () => data } : { ok: false, json: async () => ({ detail: 'yok' }) });
+  let result;
+  await act(async () => { result = await state.openRegion('silinmiş'); });
+  assert.equal(result, null); assert.deepEqual(opened, []);
+  await act(async () => { result = await state.openRegion('b'); }); // önce kayıtlı bir alan açık değildi
+  assert.equal(result.id, 'b'); assert.deepEqual(opened, ['b']); assert.equal(state.region.id, 'b');
+});

@@ -1,0 +1,337 @@
+/* GeoSim — görünüm katmanı: geosim.css üzerine gece teması (köşe, gradyan, simgeli menü, 3B trafik ekranı).
+   Renk değerleri tokens.css'ten gelir. */
+.gs { color-scheme: dark; font-variant-numeric: tabular-nums; }
+.gs * { scrollbar-color: #374d70 transparent; scrollbar-width: thin; }
+.gs-main { background: radial-gradient(ellipse at 80% 0%, #192c54 0, transparent 62%); }
+.gs-brand { letter-spacing: 1px; }
+.gs-brandmark, .gs-button.primary {
+  background: linear-gradient(115deg, #5ef5d5, #4dcfff);
+  color: #062039;
+  border: none;
+  box-shadow: 0 4px 20px #26ccef23;
+}
+.gs-brandmark { transform: none; border-radius: 11px; }
+.gs-avatar { background: linear-gradient(130deg, #5365cb, #754aca); color: white; font-weight: 650; }
+.gs-statusdot { width: 8px; height: 8px; box-shadow: 0 0 0 4px #ffffff09; }
+.gs-context select { background: var(--gs-panel-2); border-radius: 8px; padding: 8px; }
+.gs-navgroup h4, .gs-breadcrumb, .gs-eyebrow { font-size: 10px; letter-spacing: 1.4px; }
+.gs-eyebrow { color: var(--gs-accent); }
+.gs-navgroup button { border-radius: 9px; color: #b6c6e1; padding: 0 9px; }
+.gs-navgroup button svg { flex: none; color: #869fc6; }
+.gs-navgroup button.active {
+  background: linear-gradient(100deg, #124351, #182f52);
+  box-shadow: inset 3px 0 var(--gs-accent);
+  font-weight: 600;
+}
+.gs-navgroup button.active svg { color: var(--gs-accent); }
+.gs-button, .gs-input, .gs-segment { border-radius: 9px; }
+.gs-button { font-size: 12px; }
+.gs-button.sm, .gs-projectbody p, .gs-stat small { font-size: 11px; }
+.gs-button:hover:enabled { border-color: #658ccb; }
+.gs-button.primary:hover:enabled { background: linear-gradient(115deg, #85ffe8, #7cddff); }
+.gs-pill { border-radius: 20px; }
+.gs-panel, .gs-mapframe, .gs-project, .gs-stat { border-radius: 15px; box-shadow: 0 7px 18px #03081b33; }
+.gs-sectiontitle h3 { font-size: 18px; }
+.gs-welcome { border-radius: 20px; border-color: #304d78; height: auto; align-items: stretch; }
+.gs-welcome h2 em {
+  background: linear-gradient(110deg, #60f6c9, #56caff);
+  background-clip: text;
+  color: transparent;
+}
+.gs-welcome .gs-button { padding: 13px 20px; font-size: 13px; }
+.gs-welcome p { font-size: 14px; }
+.gs-city { position: absolute; inset: 0; width: 100%; height: 100%; background: #0a1632; }
+.gs-flow { stroke-width: 4; stroke-dasharray: 45 12 4 9; filter: drop-shadow(0 0 5px currentColor); color: #2fffe1; }
+.gs-flow.reverse { color: #ff854f; animation-direction: reverse; }
+.gs-project.active { border-color: #387f97; }
+.gs-project:hover { border-color: #5cace2; }
+.gs-hero-map > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #0f1d25; }
+@media (prefers-reduced-motion: no-preference) {
+  .gs-flow { animation-name: gs-traffic; animation-duration: 2s; animation-timing-function: linear; animation-iteration-count: infinite; }
+  .gs-button, .gs-navgroup button, .gs-project { transition: background-color .16s, border-color .16s, color .16s; }
+}
+@keyframes gs-traffic { to { stroke-dashoffset: -70; } }
+@media (min-width: 861px) and (max-width: 1280px) {
+  .gs-welcome { grid-template-columns: 52% 48%; }
+  .gs-hero-map { height: auto; }
+  .gs-welcome > div:first-child { padding: 26px; }
+  .gs-welcome h2 { font-size: 34px; }
+}
+
+/* Panel içinde alt alta gelen düğmeler arasında boşluk */
+.gs-panel > .gs-button { margin-top: 10px; }
+.gs-panel > .gs-button + .gs-button { margin-top: 8px; }
+.gs-note .gs-button { display: flex; width: fit-content; margin-top: 10px; }
+
+/* Ölçü kartları: her kart kendi vurgu rengini --metric ile alır (Stat'ın metric özelliği) */
+.gs-stat > span { display: flex; align-items: center; gap: 7px; }
+.gs-stat[data-metric] {
+  --metric: var(--gs-blue);
+  background: linear-gradient(115deg, color-mix(in srgb, var(--metric) 10%, var(--gs-panel)), var(--gs-panel) 80%);
+}
+.gs-stat[data-metric="blue"] { --metric: #66c9ff; }
+.gs-stat[data-metric="teal"] { --metric: #55f2cf; }
+.gs-stat[data-metric="violet"] { --metric: #c19bff; }
+.gs-stat[data-metric="amber"] { --metric: #ffbe72; }
+.gs-stat[data-metric] > span { color: var(--gs-text-2); font-size: 12px; }
+.gs-stat[data-metric] :is(svg, strong) { color: var(--metric); }
+.gs-stat small { color: var(--gs-muted); }
+.gs-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+
+/* Trafik ekranı */
+.gs[data-screen="7"] .gs-main { padding-top: 17px; }
+.gs[data-screen="7"] .gs-pagehead { padding-bottom: 14px; }
+.gs[data-screen="7"] .gs-breadcrumb { display: none; }
+.gs-simcontext .gs-region-id { grid-template-columns: auto 1fr; }
+.gs-simcontext .gs-segment { flex-wrap: wrap; background: var(--gs-input); }
+.gs-segment button.chosen { background: #19445b; border-radius: 6px; }
+.gs-cols.sim > div { min-width: 0; }
+.gs-stage { display: flex; flex-direction: column; gap: 9px; }
+.gs-stage .gs-maptoolbar { position: static; flex-wrap: wrap; }
+.gs-stage .gs-maptoolbar > button { display: inline-flex; align-items: center; gap: 5px; }
+.gs-stage .gs-maptoolbar > button:last-child { margin-left: auto; color: var(--gs-accent); }
+.gs-stage .gs-maptoolbar .gs-toolselect { width: auto; min-height: 0; padding: 5px 26px 5px 9px; font-size: 11px; border-radius: 6px; }
+.gs-stage .gs-maptoolbar button.on { background: #174757; color: #81ffec; }
+.gs-stage .gs-mapframe { min-height: 300px; height: calc(100dvh - var(--sim-chrome, 520px) - var(--sim-wrap, 0px)); }
+.gs-stage .gs-player { margin: 0; border-radius: 13px; padding: 10px; gap: 9px; }
+.gs-stage .gs-player .gs-button { font-size: 11px; }
+.gs-stage .gs-track > span { background: linear-gradient(90deg, #519aff, #47f9cf); }
+.gs-stage.expanded {
+  position: fixed; inset: 0; z-index: 80; padding: 14px;
+  background: var(--gs-app); overflow: auto; overscroll-behavior: contain;
+}
+.gs-stage.expanded .gs-mapframe { flex: 1 0 330px; }
+.gs-main:has(.gs-stage.expanded) { overflow: hidden; }
+.gs-cols.sim .gs-panelhead h3 { border-left: 3px solid var(--gs-accent); padding-left: 9px; }
+.gs-cols.sim .gs-detail, .gs-cols.sim .gs-note { font-size: 11px; }
+@media (max-width: 960px) {
+  .gs-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gs-stage .gs-maptip { display: none; }
+}
+@media (max-width: 600px) {
+  .gs-welcome > div:first-child { padding: 22px; }
+  .gs-welcome h2 { font-size: 32px; }
+  .gs-hero-map::after { background: linear-gradient(var(--gs-panel), transparent 35%); }
+  .gs-simcontext .gs-region-id { display: flex; flex-direction: column; align-items: start; }
+  .gs-metrics .gs-stat { padding: 10px; }
+  .gs-metrics strong { font-size: 20px; }
+  .gs-stage .gs-mapoverlay { flex-direction: column; align-items: start; gap: 6px; }
+  .gs-stage .gs-player .gs-track { min-width: 60px; }
+}
+
+/* Kısa ekranlar (dizüstü / projeksiyon, ≤ 960 px yükseklik): ölçü kartları sıkışır, harita ve oynatıcı ilk ekrana sığar */
+@media (max-height: 960px) {
+  .gs[data-screen="7"] { --sim-chrome: 452px; }
+  .gs-metrics { gap: 8px; margin-bottom: 8px; }
+  .gs-metrics .gs-stat { padding: 8px 12px; }
+  .gs-metrics .gs-stat strong { font-size: 20px; margin: 2px 0; }
+  .gs-metrics .gs-stat small { display: none; }
+  .gs[data-screen="7"] .gs-pagehead { padding-bottom: 6px; }
+  .gs[data-screen="7"] .gs-pagehead p { display: none; }
+  .gs-stage .gs-maptoolbar > button, .gs-stage .gs-maptoggle button { padding: 5px 8px; }
+}
+
+/* Trafik ekranı: haritanın üstündeki "gerçek veri" şeridi (İBB saati, araç tipleri, renk modu) */
+.gs-realbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+  margin: 0; padding: 5px 12px; border: 1px solid var(--gs-line); border-left: 3px solid var(--gs-accent);
+  border-radius: 8px; background: var(--gs-panel); font-size: 12.5px; color: var(--gs-muted);
+}
+.gs-realbar > strong { color: var(--gs-text); font-weight: 600; }
+.gs-realbar label { display: inline-flex; align-items: center; gap: 6px; }
+.gs-realbar .gs-input { width: auto; min-width: 0; padding: 3px 8px; height: auto; }
+.gs .gs-realbar-warn { flex-basis: 100%; color: var(--gs-amber); font-size: 11.5px; }
+.gs-realbar-compare b { color: var(--gs-accent); font-weight: 600; }
+
+/* Trafik ekranı: en sıkışık yollar listesi (tıklayınca haritada vurgulanır) */
+.gs-hotspots { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; counter-reset: hot; }
+.gs-hotspots li { counter-increment: hot; }
+.gs-hotspots button {
+  width: 100%; display: grid; grid-template-columns: 20px 1fr; grid-template-rows: auto auto; column-gap: 8px; text-align: left;
+  padding: 6px 8px; border: 1px solid var(--gs-line); border-radius: 6px; background: transparent; color: var(--gs-text); cursor: pointer;
+}
+.gs-hotspots button::before { content: counter(hot); grid-row: 1 / 3; align-self: center; color: var(--gs-amber); font-weight: 600; }
+.gs-hotspots button:hover, .gs-hotspots button.active { border-color: var(--gs-amber); background: rgba(239, 182, 117, 0.08); }
+.gs-hotspots strong { font-weight: 600; font-size: 13px; }
+.gs-hotspots span { color: var(--gs-muted); font-size: 12px; }
+
+/* Kavşak faz zaman çizelgesi */
+.gs-phase { display: block; margin-top: 6px; }
+.gs-phase text { fill: var(--gs-muted); font-size: 9.5px; }
+.gs-phase-empty { margin-top: 4px; color: var(--gs-muted); font-size: 12px; }
+
+/* Çalışma alanı kartı eylemleri ve hazır bölge düzenleme araçları */
+.gs-cardactions { display: flex; flex-wrap: wrap; gap: 6px; }
+.gs-presets { align-items: center; }
+.gs-preset { display: inline-flex; align-items: stretch; }
+.gs-preset > .gs-button { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.gs-preset-tool { min-width: 30px; border: 1px solid var(--gs-line-2); border-left: 0; background: var(--gs-panel); color: var(--gs-muted, #9fb0c8); cursor: pointer; font-size: 13px; }
+.gs-preset-tool:last-child { border-radius: 0 8px 8px 0; }
+.gs-preset-tool:hover { color: #fff; border-color: var(--gs-accent, #51efd3); }
+
+/* Küçük onay / ad değiştirme penceresi */
+.gs-dialog.narrow { width: min(440px, 100%); padding: 22px; }
+.gs-dialog.narrow .gs-input { width: 100%; box-sizing: border-box; }
+.gs-dialog.narrow .gs-dialogfooter { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+
+/* Senaryo ekranı: amaç açıklaması ve karar özeti */
+.gs .gs-purpose { margin: 0 0 14px; padding: 10px 14px; border-left: 3px solid var(--gs-accent); background: var(--gs-panel); border-radius: 0 8px 8px 0; color: var(--gs-text-2); font-size: 12.5px; line-height: 1.5; }
+.gs-purpose b { color: var(--gs-text); margin-right: 4px; }
+.gs-verdict { display: grid; gap: 3px; margin: 0 0 10px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--gs-line-2); background: var(--gs-panel-2); font-size: 12px; }
+.gs-verdict b { font-size: 13px; }
+.gs-verdict.good { border-color: #2f8f6b; } .gs-verdict.good b { color: #6fe3b0; }
+.gs-verdict.warn { border-color: #9a7a3d; } .gs-verdict.warn b { color: var(--gs-amber); }
+.gs-verdict.bad { border-color: #a0483f; } .gs-verdict.bad b { color: #f39a8d; }
+.gs-verdict.flat b { color: var(--gs-text-2); }
+
+/* Trafik yükü paneli */
+.gs-loadctl { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; }
+.gs-loadctl > div { text-align: center; display: grid; gap: 2px; }
+.gs-loadctl > div b { font-size: 19px; white-space: nowrap; color: var(--gs-text); }
+.gs-loadctl > div span { font-size: 10.5px; color: var(--gs-muted); }
+.gs-loadctl .gs-button { display: inline-flex; align-items: center; gap: 4px; }
+.gs-loadchart { width: 100%; height: auto; margin-top: 12px; }
+.gs-loadchart .grid { stroke: var(--gs-line-2); stroke-width: 1; }
+.gs-loadchart .now { stroke: var(--gs-text-2); stroke-dasharray: 3 3; }
+.gs-loadchart polyline { fill: none; stroke-width: 2; }
+.gs-loadchart .speed { stroke: var(--gs-accent); }
+.gs-loadchart .share { stroke: var(--gs-amber); stroke-dasharray: 5 3; }
+.gs-loadchart .pt { stroke: var(--gs-panel); stroke-width: 1.5; fill: #6fe3b0; }
+.gs-loadchart .pt.dense { fill: var(--gs-amber); } .gs-loadchart .pt.congested, .gs-loadchart .pt.jam { fill: #f0796b; }
+.gs-loadchart text { font-size: 9px; fill: var(--gs-muted); }
+.gs-loadlegend { display: flex; gap: 14px; font-size: 10.5px; color: var(--gs-muted); }
+.gs-loadlegend i { display: inline-block; width: 14px; height: 0; border-top: 2px solid var(--gs-accent); margin-right: 5px; vertical-align: middle; }
+.gs-loadlegend i.share { border-top: 2px dashed var(--gs-amber); }
+.gs-loadtable tr { cursor: pointer; }
+.gs-loadtable tr.current td { background: var(--gs-accent-soft); }
+.gs-loadtable td, .gs-loadtable th { padding: 5px 6px; font-size: 11px; white-space: nowrap; }
+.gs-statedot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #6fe3b0; vertical-align: middle; }
+.gs-statedot.dense { background: var(--gs-amber); } .gs-statedot.congested { background: #f0796b; } .gs-statedot.jam { background: #c0392b; }
+.gs-loadlegend.states { margin-top: 4px; }
+.gs-loadlegend.states i { width: 8px; height: 8px; border: 0; border-radius: 50%; }
+.gs-loadchart .pt.jam { fill: #c0392b; }
+
+/* ── Yerleşim düzeltmeleri ── */
+/* Açıklama satırları önceki düğmeye / tabloya yapışmasın (.gs p sıfırlaması bu boşluğu eziyordu) */
+.gs .gs-footnote { margin-top: 10px; }
+.gs-panel .gs-note + .gs-field { margin-top: 12px; }
+.gs-panel > .gs-detail + .gs-field { margin-top: 12px; }
+.gs-dialog:focus { outline: none; }
+/* Seçim kutusu ile metin kutusu aynı yükseklikte: filtre satırındaki etiketler hizalanır */
+.gs-input:not(textarea) { min-height: 36px; }
+.gs-cols.sim .gs-input, .gs-player .gs-input, .gs-realbar .gs-input { min-height: 30px; }
+.gs-project .gs-button.sm { white-space: nowrap; }
+
+/* Trafik ekranı yan sütunu: üç sekme (trafik / ayarlar / ağ), sayfa boyu kısalır */
+.gs-simside > .gs-segment { display: flex; margin-bottom: 10px; background: var(--gs-input); }
+.gs-simside > .gs-segment button { flex: 1; white-space: nowrap; }
+.gs-simside > [hidden] { display: none; }
+/* Oynatıcı ve araç çubuğu tek satırda kalır; dar ekranda sarar */
+@media (min-width: 1281px) {
+  .gs-stage .gs-player { flex-wrap: nowrap; }
+  .gs-stage .gs-player .gs-button { white-space: nowrap; flex: none; }
+  .gs-stage .gs-player .gs-track { min-width: 60px; }
+}
+.gs-stage .gs-maptoggle button { display: inline-flex; align-items: center; justify-content: center; }
+/* Ölçüm bölgesi uyarısı açıkken şerit bir satır uzar; harita o kadar kısalır, oynatıcı ekranda kalır */
+.gs-stage:has(.gs-realbar-warn) .gs-mapframe { height: calc(100dvh - var(--sim-chrome, 520px) - var(--sim-wrap, 0px) - 27px); min-height: 266px; }
+/* Görünüm çubuğu dar pencerede iki satıra iner; harita bir satır kısalır */
+@media (max-width: 1840px) { .gs-stage:not(.expanded) { --sim-wrap: 34px; } }
+@media (min-width: 1281px) and (max-width: 1420px) {
+  .gs-stage:not(.expanded) .gs-maptoolbar > button:last-child span { display: none; }
+}
+/* Alçak haritada mini grafikler yan yana: sol üstteki araç / kavşak kartının altında kalmasın */
+@media (max-height: 860px) {
+  .gs-stage:not(.expanded) .gs-livecharts { flex-direction: row; gap: 14px; padding: 6px 10px; bottom: 14px; }
+}
+/* Senaryo stüdyosu: harita ve etiketi ilk ekrana sığar */
+.gs[data-screen="6"] .gs-mapframe.tall { height: calc(100dvh - 388px); min-height: 400px; }
+
+/* Harita üstündeki alan etiketi 3B çatıların üzerinde de okunur; 07'de bildirim oynatıcı çubuğunu örtmez. */
+.gs-mapoverlay > span:not(.gs-pill) { padding: 4px 10px; border-radius: 999px; background: #0b1426cc; color: var(--gs-text); }
+.gs[data-screen="7"] ~ .gs-toast, .gs[data-screen="7"] .gs-toast { bottom: 96px; }
+
+/* 3B görünümde uydu zemini: gece kararır (GeoMap ışığa göre değişkeni verir) */
+.gs-mapcanvas .maplibregl-canvas { filter: var(--gs-ground-filter, none); }
+
+/* Çizgi grafik (LineChart) */
+.gs-linechart { margin: 0; min-width: 0; }
+.gs-linechart figcaption { display: flex; gap: 6px; align-items: baseline; font-size: 12px; color: var(--gs-text); }
+.gs-linechart figcaption span { font-size: 10.5px; color: var(--gs-muted); }
+.gs-linelegend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 4px 0 2px; font-size: 10.5px; color: var(--gs-text-2); }
+.gs-linelegend span, .gs-linetip span { display: inline-flex; align-items: center; gap: 5px; }
+.gs-linelegend i, .gs-linetip i { width: 14px; height: 3px; border-radius: 2px; flex: none; }
+.gs-linelegend i.band, .gs-linetip i.band { height: 9px; background: rgba(57, 135, 229, .28); }
+.gs-lineplot { position: relative; }
+.gs-lineplot svg { display: block; width: 100%; height: auto; overflow: visible; outline: none; }
+.gs-lineplot svg:focus-visible { outline: 2px solid var(--gs-accent); outline-offset: 2px; border-radius: 6px; }
+.gs-lineplot text { font-size: 9.5px; fill: var(--gs-muted); font-variant-numeric: tabular-nums; }
+.gs-lineplot .grid { stroke: var(--gs-line-2); stroke-width: 1; opacity: .7; }
+.gs-lineplot .cross { stroke: var(--gs-text-2); stroke-width: 1; opacity: .7; }
+.gs-lineplot .mark { stroke: var(--gs-accent); stroke-width: 1.5; }
+.gs-lineplot path.band { fill: rgba(57, 135, 229, .2); }
+.gs-linetip { position: absolute; top: 4px; z-index: 3; display: grid; gap: 3px; padding: 7px 9px; border-radius: 7px; background: #0b1428; border: 1px solid var(--gs-line-2); font-size: 10.5px; color: var(--gs-muted); pointer-events: none; white-space: nowrap; }
+.gs-linetip em { font-style: normal; color: var(--gs-text-2); }
+.gs-linetip b { color: var(--gs-text); font-variant-numeric: tabular-nums; }
+.gs-tabledetails { margin-top: 6px; font-size: 11px; color: var(--gs-text-2); }
+.gs-tabledetails summary { cursor: pointer; padding: 4px 0; }
+
+/* Önce / sonra yan yana */
+.gs-comparemaps { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.gs-compare.expanded { overflow-y: auto; }
+.gs-compare.expanded .gs-comparemaps { flex: 1 0 min(62vh, 640px); }
+.gs-compare.expanded .gs-comparemaps .gs-mapframe.sim { height: 100%; }
+.gs-sidelabel { position: absolute; left: 12px; top: 12px; z-index: 4; display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border-radius: 7px; background: rgba(8, 14, 28, .82); color: var(--gs-text); font-size: 12px; font-weight: 700; letter-spacing: .04em; pointer-events: none; }
+.gs-sidelabel i { width: 14px; height: 3px; border-radius: 2px; }
+.gs-sidelabel span { font-weight: 500; letter-spacing: 0; color: var(--gs-text-2); }
+.gs-comparecards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.gs-comparecards .gs-impactcard b small { font-size: 11px; color: var(--gs-muted); font-weight: 500; }
+.gs-comparecharts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--gs-line-2); border-radius: 10px; background: var(--gs-panel); }
+@media (max-width: 1100px) { .gs-comparecards { grid-template-columns: 1fr 1fr; } .gs-comparecharts { grid-template-columns: 1fr; } }
+@media (max-width: 820px) { .gs-comparemaps { grid-template-columns: 1fr; } }
+.gs-subhead { margin: 12px 0 6px; font-size: 12px; color: var(--gs-text); }
+.gs-changed i { font-style: normal; font-size: 10px; margin-right: 6px; }
+.gs-changed i.up { color: #ff8e83; }
+.gs-changed i.down { color: #82b4ff; }
+
+.gs-simside .gs-impactcards { grid-template-columns: 1fr; }
+.gs-simside .gs-impactcard { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; }
+.gs-simside .gs-impactcard em { text-align: right; }
+/* Yan panel kendi içinde kayar: sokak listesine tıklarken harita görünür kalır */
+@media (min-width: 1101px) { .gs[data-screen="7"] .gs-simside { position: sticky; top: 0; align-self: start; max-height: calc(100dvh - 96px); overflow-y: auto; padding-right: 4px; } }
+
+/* Menüde kapanabilir grup */
+.gs-navgroup button.gs-navfold { height: 30px; justify-content: space-between; padding: 0 13px; font-size: 10px; letter-spacing: 1.4px; font-weight: 600; color: var(--gs-dim); }
+.gs-navfold svg { transition: transform .16s; }
+.gs-navfold[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+/* Kapatılan sokaklar ve yeni yollar listesi */
+.gs-changes { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; max-height: 260px; overflow-y: auto; }
+.gs-changes li { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 10px; padding: 7px 9px; border: 1px solid var(--gs-line); border-radius: 6px; }
+.gs-changes li > i { width: 10px; height: 10px; border-radius: 2px; background: var(--gs-closure); }
+.gs-changes li > i.added { background: var(--gs-new-road); }
+.gs-changes li.off > i { opacity: 0.3; }
+.gs-changes b { display: block; font-size: 12px; font-weight: 600; }
+.gs-changes small { color: var(--gs-muted); font-size: 11px; }
+.gs-changes li.off small { color: var(--gs-amber); }
+
+/* Kayıtlı deneyler ekranı */
+.gs-experiments { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 16px; align-items: start; }
+.gs-explist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: calc(100vh - 300px); overflow-y: auto; }
+.gs-explist button { width: 100%; display: grid; gap: 3px; text-align: left; padding: 9px 11px; border: 1px solid var(--gs-line); border-radius: 7px; background: transparent; color: var(--gs-text); cursor: pointer; }
+.gs-explist button:hover, .gs-explist button.active { border-color: var(--gs-accent); background: var(--gs-accent-soft); }
+.gs-explist b { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.gs-explist span { font-size: 11px; color: var(--gs-muted); }
+.gs-explist small { font-size: 11px; color: var(--gs-text-2); }
+.gs-explist small.good { color: var(--gs-good); } .gs-explist small.warn { color: var(--gs-warn); } .gs-explist small.bad { color: #ff8e83; }
+.gs-exphead { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
+.gs-exphead h2 { margin: 0; font-size: 19px; overflow-wrap: anywhere; }
+.gs-exphead .gs-buttonrow { margin: 0 0 0 auto; }
+.gs-exphead form { display: flex; gap: 8px; flex: 1; }
+.gs-experiments .gs-panelhead { flex-wrap: wrap; gap: 8px; }
+.gs-experiments .gs-panelhead .gs-buttonrow { margin: 0; }
+.gs-experiments .gs-buttonrow .gs-button.primary { flex: 0 1 auto; }
+.gs-experiments .gs-changes li > span:last-child { font-size: 12px; color: var(--gs-text-2); text-align: right; }
+.gs-key { display: inline-block; width: 14px; height: 6px; border-radius: 2px; vertical-align: middle; }
+.gs-key.closed { background: var(--gs-closure); } .gs-key.added { background: var(--gs-new-road); }
+@media (max-width: 1100px) { .gs-experiments { grid-template-columns: 1fr; } .gs-explist { max-height: 240px; } }

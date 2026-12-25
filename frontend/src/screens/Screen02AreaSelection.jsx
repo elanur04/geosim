@@ -21,7 +21,7 @@ function LocationPanel() {
     const q = query.trim();
     if (q.length < 2) { setResults([]); return undefined; }
     let alive = true;
-    const t = setTimeout(async () => { const r = await ws.searchLocations(q); if (alive) { setResults(r); setOpen(true); } }, 250);
+    const t = setTimeout(async () => { const r = await ws.searchLocations(q); if (alive) { setResults(r); setOpen(true); } }, 600);
     return () => { alive = false; clearTimeout(t); };
   }, [query, ws.searchLocations]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -54,7 +54,7 @@ function LocationPanel() {
       <div className="gs-panelhead"><h3>Bölge & konum</h3></div>
       <div ref={boxRef} style={{ position: 'relative' }}>
         <Field label="Konum ara">
-          <input className="gs-input" value={query} onChange={e => setQuery(e.target.value)}
+          <input className="gs-input" type="search" placeholder="Mahalle, cadde ya da adres" value={query} onChange={e => setQuery(e.target.value)}
             onFocus={() => results.length && setOpen(true)}
             onKeyDown={e => { if (e.key === 'Enter' && results[0]) pick(results[0]); }} />
         </Field>
@@ -77,6 +77,10 @@ function LocationPanel() {
           <option value={18}>Yakın · sokak (~300 m)</option>
         </select>
       </Field>
+      <label className="gs-checkbox" style={{ padding: '4px 0 10px' }}>
+        <input type="checkbox" checked={ws.alignOsmOffset} onChange={e => ws.setAlignOsmOffset(e.target.checked)} />
+        <span>OSM çatı kaymasını hizala (FFT)</span>
+      </label>
       <Button primary block disabled={ws.isAnalyzing} onClick={analyzeHere}>{ws.isAnalyzing ? 'Taranıyor…' : 'Bölgeyi analiz et'}</Button>
       {ws.isAiEnriching && <p className="gs-footnote gs-amber">Uydu görüntüsü yapay zekâ ile taranıyor…</p>}
       <hr />
@@ -98,7 +102,7 @@ function SelectedAreaPanel() {
   const ws = useWorkspace();
   const c = ws.areaContent;
   const [saveName, setSaveName] = useState('');
-  const regionShort = ws.regionName.split('/').pop().trim();
+  const regionShort = ws.areaName.split('/').pop().trim();
   // Kayıtlı alan zaten bu sınırla açıksa yeniden kaydetmek yerine sürüm düzenleyiciden kaydedilir
   const savedHere = !!ws.editor.region?.collection?.meta?.area_ring && JSON.stringify(ws.editor.region.collection.meta.area_ring) === JSON.stringify(ws.area?.ring);
   const busyAnalysis = ws.isAnalyzing || ws.isAiEnriching;
@@ -116,7 +120,11 @@ function SelectedAreaPanel() {
     <section className="gs-panel">
       <div className="gs-panelhead"><h3>Seçili alan</h3></div>
       <Pill>Seçim hazır</Pill>
-      <div className="gs-region-id" style={{ marginTop: 18 }}><strong style={{ fontSize: 26 }}>{ws.regionName.split('/').pop().trim()} / {ws.area.id}</strong></div>
+      <div className="gs-region-id" style={{ marginTop: 18 }}><strong style={{ fontSize: 26 }}>{ws.areaName.split('/').pop().trim()} / {ws.area.id}</strong></div>
+      {/* Asıl eylem önce: ayrıntıların ve kayıt bölümünün altında, kaydırma alanının dışında kalıyordu */}
+      <div className="gs-buttonrow" style={{ margin: '0 0 10px' }}>
+        <Button primary block onClick={go}>Seçimi simülasyonda aç →</Button>
+      </div>
       <Detail label="Seçim biçimi">{ws.area.kind}</Detail>
       <Detail label="Alan">{fmt.dec(ringAreaKm2(ws.area.ring), 3)} km²</Detail>
       <Detail label="Binalar">{fmt.int(c?.buildings.length)}</Detail>
@@ -128,7 +136,7 @@ function SelectedAreaPanel() {
       {savedHere ? <Note>Bu alan "{ws.editor.region.name}" adıyla kayıtlı · sürüm {fmt.version(ws.editor.region.revision)}. Değişiklikleri düzenleyicide yeni sürüm olarak kaydedebilirsiniz.</Note> : (
         <>
           <Field label="Çalışma alanı adı">
-            <input className="gs-input" value={saveName} maxLength={160}
+            <input className="gs-input" value={saveName} maxLength={160} placeholder={`${regionShort} çalışma alanı`}
               onChange={ev => setSaveName(ev.target.value)} />
           </Field>
           <Button block disabled={ws.editor.busy || busyAnalysis || ws.editor.dirty}
@@ -140,7 +148,6 @@ function SelectedAreaPanel() {
         </>
       )}
       <div className="gs-buttonrow">
-        <Button primary block onClick={go}>Seçimi simülasyonda aç →</Button>
         <Button block onClick={() => ws.setScreen(4)}>Haritayı düzenle</Button>
         <Button block small onClick={() => ws.setArea(null)}>Seçimi kaldır</Button>
       </div>

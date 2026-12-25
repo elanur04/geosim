@@ -11,7 +11,7 @@ export const PROFILE_LABELS = Object.freeze({
 
 export const RESEARCH_PROFILE = Object.freeze({
   boundary: null, snapToleranceM: 1.5, speedMode: 'fixed', laneMode: 'single',
-  routing: 'static', junctionControl: 'simple', nodeHeadway: 2.0, externalShare: 0, turnSpeeds: false,
+  routing: 'static', junctionControl: 'simple', nodeHeadway: 2.0, externalShare: 0, turnSpeeds: false, turnRules: false,
 });
 
 // İstenen ayarlar; araştırma profilinde modele ait her ayar profilin değeriyle değiştirilir.
@@ -22,7 +22,7 @@ export function applyProfile(settings = {}) {
 // Motor seçenekleri (yalnız verilenler; gerisi motor varsayılanı)
 export function simulationOptions(settings = {}) {
   const s = applyProfile(settings), out = {};
-  for (const k of ['routing', 'junctionControl', 'externalShare', 'nodeHeadway', 'turnSpeeds', 'signalPolicy', 'tlsGuess', 'signalMode', 'signalCycle', 'protectedLeft', 'signalOverrides']) {
+  for (const k of ['routing', 'junctionControl', 'externalShare', 'nodeHeadway', 'turnSpeeds', 'turnRules', 'signalPolicy', 'tlsGuess', 'signalMode', 'signalCycle', 'protectedLeft', 'signalOverrides']) {
     if (s[k] != null) out[k] = s[k];
   }
   return out;

@@ -31,6 +31,8 @@ export default function Screen13Geometry() {
   const fixable = issues.filter(x => !x.issues.includes('kendini kesen kenar'));
   const offset = ws.meta?.osm_offset_m;
   const shift = offset ? Math.hypot(offset.east, offset.north) : null;
+  // Şema ölçülen yönü gösterir (ölçek abartılıdır); ölçüm yoksa iki iz üst üste durur
+  const dir = shift ? { x: offset.east / shift, y: -offset.north / shift } : { x: 0, y: 0 };
   const gap = ws.meta?.hybrid_gapfill;
   const graph = ws.sim.report?.graph;
   const highlight = useMemo(() => issues.map(x => x.f), [issues]);
@@ -75,14 +77,14 @@ export default function Screen13Geometry() {
         </Panel>
         <Panel title="Çatı–zemin kayması">
           <div className="gs-shift-demo">
-            <div className="gs-footprint" /><div className="gs-roofprint" />
-            <div className="gs-shift-arrow">↗ {shift == null ? '—' : `${fmt.dec(shift, 1)} m`}</div>
+            <div className="gs-footprint" /><div className="gs-roofprint" style={{ transform: `translate(${dir.x * 26}px, ${dir.y * 20}px) rotate(-15deg)` }} />
+            <div className="gs-shift-arrow">{shift == null ? 'Ölçülmedi' : <><i style={{ transform: `rotate(${Math.atan2(dir.y, dir.x)}rad)` }}>→</i> {fmt.dec(shift, 1)} m</>}</div>
             <small>OSM taban izi / YZ çatı maskesi · şematik gösterim</small>
           </div>
           <Detail label="Yöntem">Çapraz korelasyon (OSM ↔ YZ)</Detail>
           <Detail label="Kayma vektörü">{offset ? `Δx ${offset.east >= 0 ? '+' : ''}${fmt.dec(offset.east, 1)} m · Δy ${offset.north >= 0 ? '+' : ''}${fmt.dec(offset.north, 1)} m` : '—'}</Detail>
           <Detail label="Uygulanan">{ws.meta?.osm_offset_applied ? 'Düzeltme uygulandı' : 'Ham geometri (simülasyon zemin izini kullanır)'}</Detail>
-          <Button primary block disabled title="Düzeltilmiş kol bilimsel değerlendirme hattında çalıştırılır" onClick={() => {}}>Düzeltilmiş kolu değerlendir</Button>
+          <p className="gs-footnote">Kayması düzeltilmiş kol, referans çizimi tamamlanınca Doğruluk analizi ekranındaki "Duyarlılık kolu" seçimiyle değerlendirilir.</p>
         </Panel>
       </div>
       <Panel title="Kontrol listesi">

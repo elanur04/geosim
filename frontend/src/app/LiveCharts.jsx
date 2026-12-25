@@ -1,5 +1,6 @@
 // Harita üstünde canlı mini grafikler: aktif araç, ortalama hız ve duran araç payı (simülasyon zamanına göre).
 import React, { useEffect, useRef, useState } from 'react';
+import { fmt } from './constants';
 import { pushSample, stoppedShare } from './vehicleMotion';
 
 function Spark({ label, values, color, format, max }) {
@@ -31,7 +32,7 @@ export default function LiveCharts({ live, frame }) {
   return (
     <div className="gs-livecharts">
       <Spark label="Aktif araç" values={samples.map(s => s.vehicles)} color="#7fd8c0" format={v => Math.round(v)} />
-      <Spark label="Ort. hız" values={samples.map(s => s.speed)} color="#8fb8ff" format={v => `${v.toFixed(1)} km/sa`} max={40} />
+      <Spark label="Ort. hız" values={samples.map(s => s.speed)} color="#8fb8ff" format={v => `${fmt.dec(v, 1)} km/sa`} max={40} />
       <Spark label="Duran araç" values={samples.map(s => s.stopped * 100)} color="#ff8a7a" format={v => `%${Math.round(v)}`} max={100} />
     </div>
   );

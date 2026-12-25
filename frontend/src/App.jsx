@@ -1,11 +1,14 @@
 /**
  * App.jsx — GeoSim ana uygulama
- * Tasarım seti: design/geosim-dashboard-set (16 ekran). Paylaşılan durum WorkspaceContext'te tutulur.
+ * Tasarım seti: design/geosim-dashboard-set (16 ekran) + kayıtlı deneyler (17). Paylaşılan durum WorkspaceContext'te tutulur.
  */
 import React from 'react';
+import './styles/tokens.css';
 import './styles/geosim.css';
+import './styles/theme.css';
 import { WorkspaceProvider, useWorkspace } from './app/WorkspaceContext';
 import AppShell from './app/AppShell';
+import { SIM_SCREENS } from './app/screens';
 import Screen01Workspaces from './screens/Screen01Workspaces';
 import Screen02AreaSelection from './screens/Screen02AreaSelection';
 import Screen03HybridAnalysis from './screens/Screen03HybridAnalysis';
@@ -22,12 +25,14 @@ import Screen13Geometry from './screens/Screen13Geometry';
 import Screen14Archive from './screens/Screen14Archive';
 import Screen15Performance from './screens/Screen15Performance';
 import Screen16Report from './screens/Screen16Report';
+import Screen17Experiments from './screens/Screen17Experiments';
 
 const SCREENS = {
   1: Screen01Workspaces, 2: Screen02AreaSelection, 3: Screen03HybridAnalysis, 4: Screen04Editor,
   5: Screen05Transfer, 6: Screen06ScenarioStudio, 7: Screen07TrafficSim, 8: Screen08Comparison,
   9: Screen09Experiments, 10: Screen10Reference, 11: Screen11Model, 12: Screen12Accuracy,
   13: Screen13Geometry, 14: Screen14Archive, 15: Screen15Performance, 16: Screen16Report,
+  17: Screen17Experiments,
 };
 
 // Bir ekranda beklenmeyen hata olursa yalnız o ekran yerine kısa bir uyarı gösterilir; menü, harita verisi ve
@@ -50,9 +55,9 @@ class ScreenBoundary extends React.Component {
 }
 
 function CurrentScreen() {
-  const { screen, setScreen } = useWorkspace();
+  const { screen, setScreen, regionEpoch } = useWorkspace();
   const Screen = SCREENS[screen] ?? Screen01Workspaces;
-  return <AppShell><ScreenBoundary key={screen} onHome={() => setScreen(1)}><Screen /></ScreenBoundary></AppShell>;
+  return <AppShell><ScreenBoundary key={SIM_SCREENS.includes(screen) ? `${screen}-${regionEpoch}` : screen} onHome={() => setScreen(1)}><Screen /></ScreenBoundary></AppShell>;
 }
 
 export default function App() {

@@ -25,7 +25,7 @@ export const runLabel = run => {
   const lat = run.request.latitude;
   const place = Math.abs(lat - 41.5518) < 1e-4 ? 'Kutlubey' : Math.abs(lat - 41.6374) < 1e-4 ? 'Bartın merkez'
     : Math.abs(lat - 41.0295) < 1e-4 ? 'İstanbul / Balat' : `${lat.toFixed(4)}, ${run.request.longitude.toFixed(4)}`;
-  return `${place} · eşik ${run.request.confidence} · ${fmt.date(run.captured_at)}`;
+  return `${place} · eşik ${fmt.dec(run.request.confidence, 2)} · ${fmt.date(run.captured_at)}`;
 };
 
 export default function Screen10Reference() {

@@ -3,12 +3,12 @@ import { pairedDifference } from './batchStats.js';
 
 import { PALETTE, hexOf } from './palette.js';
 
-const CLOSURE_COLOR = hexOf(PALETTE.closure), CONNECTOR_COLOR = hexOf(PALETTE.accent);
+const CLOSURE_COLOR = hexOf(PALETTE.closure), CONNECTOR_COLOR = hexOf(PALETTE.newRoad);
 
 const rings = (f) => (f.geometry?.type === 'Polygon' ? [f.geometry.coordinates[0]] : f.geometry?.type === 'MultiPolygon' ? f.geometry.coordinates.map((p) => p[0]) : []);
 
-// Bina ve yollar; closure: kapatılan sokağın çizgileri, connector: yeni yolun noktaları. Veri yoksa boş metin.
-export function mapSvg(buildings = [], roads = [], { closure = [], connector = null, height = 220 } = {}) {
+// Bina ve yollar; closure: kapatılan sokağın çizgileri, connector / connectors: yeni yolun ya da yolların noktaları. strokes: ek renkli çizgiler ({ path, color, width }). Veri yoksa boş metin.
+export function mapSvg(buildings = [], roads = [], { closure = [], connector = null, connectors = null, strokes = [], height = 220 } = {}) {
   const lines = roads.filter((r) => r.geometry?.type === 'LineString').map((r) => r.geometry.coordinates);
   const polys = buildings.flatMap(rings);
   const all = [...polys.flat(), ...lines.flat()];
@@ -22,18 +22,20 @@ export function mapSvg(buildings = [], roads = [], { closure = [], connector = n
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w.toFixed(1)} ${h.toFixed(1)}" width="100%" height="${height}" preserveAspectRatio="xMidYMid meet" style="background:#11212b;display:block">`
     + polys.map((p) => `<polygon points="${pts(p)}" fill="#183c4c" stroke="#418099" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join('')
     + lines.map((l) => line(l, '#64838c', 2)).join('')
+    + strokes.map((s) => line(s.path, s.color, s.width)).join('')
     + closure.map((l) => line(l, CLOSURE_COLOR, 6)).join('')
-    + (connector ? line(connector, CONNECTOR_COLOR, 6) : '')
+    + (connectors ?? (connector ? [connector] : [])).map((l) => line(l, CONNECTOR_COLOR, 6)).join('')
     + '</svg>';
 }
 
 // Raporda gösterilecek senaryo geometrisi: tamamlanmış deneyin senaryoları, yoksa stüdyodaki seçim
 export function scenarioGeometry(batchScenarios, liveScenarios) {
   const source = batchScenarios ?? liveScenarios ?? {};
+  const pathOf = (c) => c.pathLonLat ?? [c.fromLonLat, c.toLonLat];
   const closure = source.S1?.closure, link = source.S2?.connector;
   return [
     closure && { key: 'S1', title: `Yol kapatma${closure.name ? ` · ${closure.name}` : ''}`, closure: closure.paths ?? [] },
-    link && { key: 'S2', title: 'Yeni bağlantı yolu', connector: link.pathLonLat ?? [link.fromLonLat, link.toLonLat] },
+    link && { key: 'S2', title: 'Yeni bağlantı yolu', connector: pathOf(link), connectors: (link.items ?? [link]).map(pathOf) },
   ].filter(Boolean);
 }
 

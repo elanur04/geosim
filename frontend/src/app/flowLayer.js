@@ -5,6 +5,7 @@ import { PathLayer } from '@deck.gl/layers';
 import { FLOW_TONES, QUEUE_STEPS_M, QUEUE_TONES, SPILL } from './palette.js';
 
 export { FLOW_TONES };
+const NEW_ROAD_NAME = 'Yeni yol'; // impact.js'in eklenen yola verdiği ad
 
 
 // Haritada gösterilecek sokaklar (katmandan ayrı; test edilebilir)
@@ -16,6 +17,9 @@ export function visibleFlowChanges(flows) {
   const hidden = flows.filter((f) => !f.closed && f.consistent === false && Math.abs(f.diff) >= 5).length;
   return { data, max, hidden };
 }
+
+// Yeni yolun kendi rengi ve etiketi var: akış farkı onun üstüne çizilmez (sayısı Etki panelindeki listede)
+export const onExistingRoads = (data) => data.filter((f) => f.name !== NEW_ROAD_NAME);
 
 // Değişim büyüklüğü 3 tona ayrılır (en büyük değişime göre üçte bir dilimler); koyu ton = büyük değişim.
 // Saydamlık kullanılmaz: turkuaz yolun üstünde soluk renk bulanık görünüyordu.
@@ -43,7 +47,7 @@ export function spillLayer(queues, share) {
 
 export function flowChangeLayer(flows) {
   if (!flows?.length) return [];
-  const { data, max } = visibleFlowChanges(flows);
+  const { data: all, max } = visibleFlowChanges(flows), data = onExistingRoads(all);
   // Koyu kenar + renkli çizgi: yolun turkuazından ayrılır; büyük değişim biraz daha kalın
   const common = { data, getPath: (d) => d.path, widthUnits: 'pixels', capRounded: true, jointRounded: true, pickable: false };
   const width = (d) => 2.5 + flowTone(d.diff, max);

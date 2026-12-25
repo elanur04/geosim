@@ -35,6 +35,13 @@ function deviceProfile() {
   return { cores, mem, gpu };
 }
 
+// "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x0000A7A0) Direct3D11 …)" → "Intel(R) Iris(R) Xe Graphics"
+const gpuName = raw => {
+  if (!raw) return 'Bilinmiyor';
+  const parts = raw.replace(/^ANGLE \(/, '').split(', ');
+  return (parts[1] ?? parts[0]).replace(/\s*(\(0x|Direct3D|OpenGL|Metal|vs_).*$/, '').trim() || raw;
+};
+
 export default function Screen15Performance() {
   const ws = useWorkspace();
   const fps = useFps();
@@ -106,7 +113,7 @@ export default function Screen15Performance() {
           )) : <p className="gs-muted" style={{ fontSize: 11 }}>Bu oturumda tamamlanan YZ analizi yok.</p>}
           <Note>Süreler bu oturumdaki gerçek ölçümlerdir (vektör katmanı + YZ taraması, uçtan uca). Cihaz bilgisi her test kaydına eklenir.</Note>
           <Detail label="Cihaz profili">{device.cores ?? '?'} çekirdek{device.mem ? ` · ${device.mem} GB+` : ''}</Detail>
-          <Detail label="GPU">{device.gpu ? device.gpu.replace(/ANGLE \(|\)$/g, '').slice(0, 42) : 'Bilinmiyor'}</Detail>
+          <Detail label="GPU">{gpuName(device.gpu)}</Detail>
           <Detail label="Son sunucu süresi">{log[0]?.serverS != null ? `${fmt.dec(log[0].serverS, 1)} sn` : '—'}</Detail>
           <Button primary block disabled={bench.status === 'running'} onClick={start}>{bench.status === 'running' ? 'Ölçülüyor…' : 'Performans testini başlat'}</Button>
         </Panel>

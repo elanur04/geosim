@@ -64,7 +64,7 @@ export default function Screen14Archive() {
   const openAsCopy = rev => { e.replaceCollection(rev.collection); ws.notify(`Sürüm ${fmt.version(rev.revision)} düzenleyiciye kopya olarak açıldı; kaydedince yeni sürüm oluşur.`); ws.setScreen(4); };
   const artifacts = manifest ? Object.entries(manifest.artifacts) : [];
   const osmOriginal = manifest?.osm_layer_source === 'original_osm';
-  const yolo = status?.providers?.find(p => p.provider === 'yolo');
+  const yolo = status?.providers?.find(p => p.provider === 'yolo'), dino = status?.providers?.find(p => p.provider === 'dinov3');
 
   return (
     <div className="gs-cols wide">
@@ -116,7 +116,7 @@ export default function Screen14Archive() {
             </div>
           ) : <Empty action={<Button small onClick={refresh}>Arşivi yenile</Button>}>Arşivlenmiş analiz bulunamadı.</Empty>}
         </Panel>
-        <Note>Görüntü tarihi sağlayıcıda yoksa "bilinmiyor" gösterilir. Arşivleme tarihi, görüntünün çekim tarihi yerine kullanılmaz.{manifest ? ` Bu kayıt: çekim ${manifest.imagery_acquisition_date ?? 'bilinmiyor'} · arşiv ${fmt.date(manifest.captured_at)}.` : ''}</Note>
+        <Note>Görüntü tarihi sağlayıcıda yoksa "bilinmiyor" gösterilir. Arşivleme tarihi, görüntünün çekim tarihi yerine kullanılmaz.{manifest ? ` Bu kayıt: çekim ${manifest.imagery_acquisition_date ?? 'bilinmiyor'} · arşiv ${fmt.date(manifest.captured_at)}${manifest.imagery_source ? ` · uydu ${manifest.imagery_source === 'esri' ? 'Esri' : 'Mapbox'}` : ''}.` : ''}</Note>
       </div>
       <div>
         <Panel title="Servis & çevrimdışı durum">
@@ -124,7 +124,8 @@ export default function Screen14Archive() {
           <Detail label="Uydu kaynağı">{status?.mapbox_configured ? `Mapbox${ws.basemap === 'esri' ? ' (Esri yedek)' : ''} / arşiv` : 'Arşiv'}</Detail>
           <Detail label="OSM / Overpass" tone={ws.meta?.osm_source_error ? 'red' : undefined}>{ws.meta ? (ws.meta.osm_source_error ? 'Erişim hatası' : ws.meta.osm_from_snapshot ? 'Anlık kopyadan' : 'Canlı') : '—'}</Detail>
           <Detail label="Bulut model">{status?.roboflow?.ready ? 'Yapılandırıldı' : 'Anahtar yok'}</Detail>
-          <Detail label="Yerel model">{yolo?.ready ? 'Ağırlık hazır' : 'Ağırlık yok'}</Detail>
+          <Detail label="Yerel model (DINOv3s)">{dino?.ready ? 'Ağırlık hazır' : 'Ağırlık yok'}</Detail>
+          <Detail label="İnce ayarlı YOLO">{yolo?.ready ? 'Ağırlık hazır' : 'Henüz eğitilmedi'}</Detail>
           <Detail label="İşlem hattı">{status?.pipeline_version ?? '—'}</Detail>
           <Button primary block disabled={!manifest} onClick={async () => {
             const run = runs.find(r => r.id === manifest.id);

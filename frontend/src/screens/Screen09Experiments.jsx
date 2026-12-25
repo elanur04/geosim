@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useWorkspace } from '../app/WorkspaceContext';
 import { Button, Detail, Field, Note, Panel, Pill, Progress, Stat, Stats, downloadFile } from '../app/ui';
+import { closuresOf, linksOf } from '../app/roadChanges';
 import { DENSITY_LABELS, MEASURE_S, SCENARIO_LABELS, STUDY_DENSITIES, WARMUP_S, fmt } from '../app/constants';
 import { SEEDS } from '../simulation/rng';
 
@@ -44,9 +45,9 @@ export default function Screen09Experiments() {
     created_at: new Date().toISOString(), window: windowName, inputs, area: ws.transfer ? { id: ws.transfer.id, region: ws.transfer.regionName, revision: ws.transfer.revision, ring: ws.transfer.ring } : null,
     scenarios: SCEN, densities: STUDY_DENSITIES, seeds: SEEDS, warmup_s: WARMUP_S, measure_s: MEASURE_S,
     // S1 / S2'yi kullanıcı haritada kurar; kurulmamışsa o senaryo koşulmaz
-    closure_way: ws.sim.settings.closeAt ? { chosen_by: 'kullanıcı', way: ws.sim.settings.closeAt.wayId, clicked_at: ws.sim.settings.closeAt.lonLat, block: ws.sim.report?.scenarios?.S1?.closure?.id ?? null }
+    closure_way: closuresOf(ws.sim.settings).length ? closuresOf(ws.sim.settings).map((c, i) => ({ chosen_by: 'kullanıcı', way: c.wayId, clicked_at: c.lonLat, block: built?.S1?.closure?.items?.find(x => x.index === i)?.id ?? null }))
       : ws.sim.settings.closeWayId ?? 'tanımlanmadı (S1 koşulmaz)',
-    connector_choice: ws.sim.settings.connector ? { chosen_by: 'kullanıcı', from: ws.sim.report?.scenarios?.S2?.connector?.fromLonLat ?? ws.sim.settings.connector.fromLonLat, to: ws.sim.report?.scenarios?.S2?.connector?.toLonLat ?? ws.sim.settings.connector.toLonLat }
+    connector_choice: linksOf(ws.sim.settings).length ? linksOf(ws.sim.settings).map((c, i) => { const x = built?.S2?.connector?.items?.find(y => y.index === i); return { chosen_by: 'kullanıcı', from: x?.fromLonLat ?? c.fromLonLat, to: x?.toLonLat ?? c.toLonLat, via: c.via ?? [], built: !!x }; })
       : 'tanımlanmadı (S2 koşulmaz)',
     arms: { main: 90, osm_only_S0: 30, floors_one_S0: 30 },
   }, null, 2), 'application/json');
@@ -74,7 +75,7 @@ export default function Screen09Experiments() {
                     return (
                       <div key={d} className={`gs-matrixcell ${cls}`}>
                         <strong>{n} / {SEEDS.length}</strong>
-                        <small>{n >= SEEDS.length ? 'Tamamlandı' : n > 0 ? 'Devam ediyor' : missing.includes(s) ? 'Kurulmadı' : 'Kuyrukta'}</small>
+                        <small>{n >= SEEDS.length ? 'Tamamlandı' : n > 0 ? (running ? 'Devam ediyor' : 'Yarım kaldı') : missing.includes(s) ? 'Kurulmadı' : running ? 'Kuyrukta' : 'Bekliyor'}</small>
                       </div>
                     );
                   })}
@@ -119,8 +120,8 @@ export default function Screen09Experiments() {
           <Detail label="S1 / S2 geometrisi">{`${ws.sim.report?.scenarios?.S1 ? 'S1 seçildi' : 'S1 seçilmedi'} · ${ws.sim.report?.scenarios?.S2 ? 'S2 çizildi' : 'S2 çizilmedi'} (06 Senaryo ekranında)`}</Detail>
           {!scientific && <Note tone="warning">{ws.scientificIssues?.[0] ?? 'Bilimsel deney için özgün OSM ve tam arşiv gerekli.'} Keşifsel koşu için "Keşifsel · pencere dışı" seçebilirsiniz.</Note>}
           {missing.length > 0 && (
-            <Note tone="warning">{missing.join(' ve ')} kurulmadı, bu haliyle koşulmaz. 90 koşunun tamamı için Senaryo ekranında bir sokak kapatın ve yeni yol çizin.{' '}
-              <button type="button" className="gs-button small" onClick={() => ws.setScreen(6)}>Senaryo ekranını aç</button></Note>
+            <Note tone="warning">{missing.join(' ve ')} kurulmadı, bu haliyle koşulmaz. 90 koşunun tamamı için Senaryo ekranında {[missing.includes('S1') && 'bir sokak kapatın', missing.includes('S2') && 'yeni yol çizin'].filter(Boolean).join(' ve ')}.
+              <Button small onClick={() => ws.setScreen(6)}>Senaryo ekranını aç</Button></Note>
           )}
           <div className="gs-buttonrow">
             <Button onClick={savePlan}>Deney planını kaydet</Button>

@@ -5,7 +5,7 @@ import { DENSITY_LABELS, SCENARIO_COLORS, SCENARIO_LABELS, fmt } from '../app/co
 import { filterRuns, pairedDifference, scenarioSummary, travelByDensity } from '../app/batchStats';
 import { SEEDS } from '../simulation/rng';
 
-const signed = (v, unit = 'sn') => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${fmt.dec(Math.abs(v), 0)} ${unit}`);
+const signed = (v, unit = 'sn', digits = 0) => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${fmt.dec(Math.abs(v), digits)} ${unit}`);
 const signedPct = v => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}%${fmt.dec(Math.abs(v) * 100, 1)}`);
 
 function Bars({ data }) {
@@ -29,15 +29,21 @@ function Bars({ data }) {
   );
 }
 
+// Güven aralığı 0'ı içeriyorsa fark tohumlar arası dalgalanmadan ayırt edilemiyor demektir; renk ve metin bunu söyler
+const isClear = diff => !!diff.ci95 && (diff.ci95[0] > 0 || diff.ci95[1] < 0);
+const effectTone = diff => (!isClear(diff) ? undefined : diff.mean > 0 ? 'amber' : 'green');
+const effectHint = (diff, code) => (!diff.n ? `${code} koşulmadı · 06 Senaryo stüdyosunda kurun` : isClear(diff) ? "S0'a göre seyahat süresi · fark belirgin"
+  : "S0'a göre seyahat süresi · belirgin fark yok");
+
 function Effect({ label, diff, scale }) {
   const ci = diff.ci95;
   const pos = v => `${50 + (v / scale) * 50}%`;
   return (
     <div className="gs-effect">
       <span>{label}</span>
-      <b className={diff.mean > 0 ? 'gs-amber' : 'gs-green'}>{signed(diff.mean, 'sn')}</b>
+      <b className={effectTone(diff) ? `gs-${effectTone(diff)}` : ''}>{signed(diff.mean, 'sn', 1)}</b>
       <div className="gs-ci">{ci && <i style={{ left: pos(ci[0]), width: `calc(${pos(ci[1])} - ${pos(ci[0])})` }} />}</div>
-      <small>{ci ? `%95 GA: ${signed(ci[0], 'sn')} … ${signed(ci[1], 'sn')} · n=${diff.n}` : `n=${diff.n}`}</small>
+      <small>{ci ? `%95 GA: ${signed(ci[0], 'sn', 1)} … ${signed(ci[1], 'sn', 1)} · n=${diff.n} · ${isClear(diff) ? 'fark belirgin' : 'aralık 0’ı içeriyor, belirgin fark yok'}` : `n=${diff.n}`}</small>
     </div>
   );
 }
@@ -58,6 +64,8 @@ export default function Screen08Comparison() {
   const scale = Math.max(10, ...[d1, d2].flatMap(d => (d.ci95 ? d.ci95.map(Math.abs) : [Math.abs(d.mean ?? 0)]))) * 1.15;
   const area = ws.transfer ? `${ws.transfer.regionName} / ${ws.transfer.id} · ${fmt.version(ws.transfer.revision)}` : `${ws.regionName} · tüm alan`;
   const running = batch.status === 'running';
+  // Kullanıcının kurduğu senaryolar kadar koşu yapılır; düğme gerçek sayıyı söyler
+  const built = ws.sim.report?.scenarios, scenarioCount = 1 + (built?.S1 ? 1 : 0) + (built?.S2 ? 1 : 0);
 
   const filter = (
     <div className="gs-filterline">
@@ -82,9 +90,13 @@ export default function Screen08Comparison() {
       <>
         {filter}
         <Panel>
-          <Empty action={<Button primary disabled={running || ws.simRoads.length < 2} onClick={() => ws.startBatch({ seeds: SEEDS })}>3 × 3 × 10 deneyini çalıştır</Button>}>
+          <Empty action={<div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 10 }}>
+            {scenarioCount === 1 && <Button primary onClick={() => ws.setScreen(6)}>Önce senaryo kur →</Button>}
+            <Button primary={scenarioCount > 1} disabled={running || ws.simRoads.length < 2} onClick={() => ws.startBatch({ seeds: SEEDS })}>
+              {scenarioCount === 1 ? 'Yalnız S0’ı çalıştır (30 koşu)' : `${scenarioCount} × 3 × 10 deneyini çalıştır`}</Button></div>}>
             {running ? 'Koşular başlatılıyor…' : 'Henüz karşılaştırılacak koşu yok.'}<br />
-            S0/S1/S2 senaryoları üç yoğunlukta ve 10 eşleştirilmiş tohumla, ayrı bir Worker'da çalıştırılır (60 sn ısınma + 300 sn ölçüm).
+            {scenarioCount === 1 ? 'Şu an yalnız mevcut ağ (S0) var; karşılaştırma için bir sokak kapatın ya da yeni yol çizin.' : `${['S0', built?.S1 && 'S1', built?.S2 && 'S2'].filter(Boolean).join(' / ')} hazır.`}<br />
+            Senaryolar üç yoğunlukta ve 10 eşleştirilmiş tohumla, ayrı bir Worker'da çalıştırılır (60 sn ısınma + 300 sn ölçüm).
             {batch.status === 'error' && <div className="gs-note error">{batch.error}</div>}
           </Empty>
         </Panel>
@@ -97,18 +109,19 @@ export default function Screen08Comparison() {
       {filter}
       {running && <Panel><div className="gs-panelhead" style={{ marginBottom: 0 }}><h3>Koşular sürüyor · {batch.done} / {batch.total}</h3><Button small onClick={batch.stop}>Durdur</Button></div><Progress value={batch.done / batch.total} /></Panel>}
       <Stats>
-        <Stat label={`S1 · ${DENSITY_LABELS[effectDensity].toLocaleLowerCase('tr-TR')} yoğunluk`} value={signedPct(d1.relative)} hint="S0'a göre seyahat süresi" tone={d1.relative > 0 ? 'amber' : 'green'} />
-        <Stat label={`S2 · ${DENSITY_LABELS[effectDensity].toLocaleLowerCase('tr-TR')} yoğunluk`} value={signedPct(d2.relative)} hint="S0'a göre seyahat süresi" tone={d2.relative > 0 ? 'amber' : 'green'} />
+        <Stat label={`S1 · ${DENSITY_LABELS[effectDensity].toLocaleLowerCase('tr-TR')} yoğunluk`} value={signedPct(d1.relative)} hint={effectHint(d1, 'S1')} tone={effectTone(d1)} />
+        <Stat label={`S2 · ${DENSITY_LABELS[effectDensity].toLocaleLowerCase('tr-TR')} yoğunluk`} value={signedPct(d2.relative)} hint={effectHint(d2, 'S2')} tone={effectTone(d2)} />
         <Stat label="Karşılaştırma" value={`${Object.keys(summary).length} × ${new Set(runs.map(r => r.density)).size} × ${new Set(runs.map(r => r.seed)).size}`} hint={`${runs.length} koşu · senaryo × yoğunluk × tohum`} />
       </Stats>
       <div className="gs-grid2">
         <Panel title="Yoğunluğa göre ortalama seyahat süresi" action={<Pill>Ölçülen değerler</Pill>}>
           <Bars data={bars} />
-          <div className="gs-legend">{['S0', 'S1', 'S2'].map(s => <span key={s}><i style={{ background: SCENARIO_COLORS[s] }} />{s} {SCENARIO_LABELS[s]}</span>)}</div>
+          <div className="gs-legend">{['S0', 'S1', 'S2'].filter(s => summary[s]).map(s => <span key={s}><i style={{ background: SCENARIO_COLORS[s] }} />{s} {SCENARIO_LABELS[s]}</span>)}</div>
         </Panel>
         <Panel title={`S0'a göre fark · ${DENSITY_LABELS[effectDensity].toLocaleLowerCase('tr-TR')} yoğunluk`}>
-          <Effect label="S1 − S0" diff={d1} scale={scale} />
-          <Effect label="S2 − S0" diff={d2} scale={scale} />
+          {d1.n > 0 && <Effect label="S1 − S0" diff={d1} scale={scale} />}
+          {d2.n > 0 && <Effect label="S2 − S0" diff={d2} scale={scale} />}
+          {!d1.n && !d2.n && !running && <p className="gs-muted">Yalnız mevcut ağ (S0) koşuldu. Fark için Senaryo stüdyosunda bir sokak kapatın ya da yeni yol çizin.</p>}
           <Note>Eşleştirilmiş tohum farkı ve t dağılımıyla %95 güven aralığı. Model kalibre edilmemiştir; sonuçlar göreli senaryo karşılaştırması olarak yorumlanır.</Note>
         </Panel>
       </div>

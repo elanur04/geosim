@@ -30,13 +30,19 @@ function buildManifest(ws) {
     routing: ws.sim.settings.routing,
     laneMode: ws.sim.settings.laneMode,
     junctionControl: ws.sim.settings.junctionControl,
+    signalPolicy: ws.sim.settings.signalPolicy,
+    signalMode: ws.sim.settings.signalMode,
+    signalCycle: ws.sim.settings.signalCycle,
+    protectedLeft: ws.sim.settings.protectedLeft,
+    signalOverrides: ws.sim.settings.signalOverrides,
     densities: STUDY_DENSITIES,
     seeds: SEEDS,
   });
   // Kapatma: sokak parçasının adı, kimliği, uzunluğu ve kapatılan kenarlar (çizgiler rapora yazılmaz)
   const closureInfo = ws.batch.scenarios?.S1?.closure ?? ws.sim.report?.scenarios?.S1?.closure ?? null;
   const resolvedClosure = closureInfo ? { id: closureInfo.id ?? closureInfo.wayId, name: closureInfo.name ?? null, highway: closureInfo.highway ?? null, length_m: closureInfo.lengthM ?? null,
-    route_share: closureInfo.routeShare ?? null, rank: closureInfo.rank ?? null, manual: !!closureInfo.manual, edge_ids: closureInfo.edgeIds ?? null } : (simCfg.closeWayId ?? null);
+    route_share: closureInfo.routeShare ?? null, rank: closureInfo.rank ?? null, manual: !!closureInfo.manual, edge_ids: closureInfo.edgeIds ?? null,
+    streets: closureInfo.items?.map(c => ({ id: c.id, name: c.name, length_m: c.lengthM, edge_ids: c.edgeIds })) ?? null } : (simCfg.closeWayId ?? null);
   const resolvedConnector = ws.batch.scenarios?.S2?.connector ?? ws.sim.report?.scenarios?.S2?.connector ?? null;
   return {
     generated_at: new Date().toISOString(), app: 'GeoSim araştırma prototipi',
@@ -72,7 +78,16 @@ function buildManifest(ws) {
       floors_mode: simCfg.floorsMode,
       routing: { mode: simCfg.routing, ...ROUTING_DEFAULTS, external_share: simCfg.externalShare ?? DEFAULT_EXTERNAL_SHARE },
       lanes: { mode: simCfg.laneMode, default_lanes_per_direction: DEFAULT_LANES },
-      junctions: { mode: simCfg.junctionControl, ...JUNCTION_DEFAULTS, counts: ws.sim.report?.junctions ?? null },
+      junctions: {
+        mode: simCfg.junctionControl,
+        ...JUNCTION_DEFAULTS,
+        ...(simCfg.signalPolicy != null ? { signalPolicy: simCfg.signalPolicy } : {}),
+        ...(simCfg.signalMode != null ? { signalMode: simCfg.signalMode } : {}),
+        ...(simCfg.signalCycle != null ? { cycle: simCfg.signalCycle } : {}),
+        ...(simCfg.protectedLeft != null ? { protectedLeft: simCfg.protectedLeft } : {}),
+        ...(simCfg.signalOverrides && Object.keys(simCfg.signalOverrides).length ? { signalOverrides: simCfg.signalOverrides } : {}),
+        counts: ws.sim.report?.junctions ?? null,
+      },
       closure_way: resolvedClosure,
       connector: resolvedConnector,
       graph: ws.batch.graph ?? ws.sim.report?.graph ?? null,
@@ -158,6 +173,8 @@ export default function Screen16Report() {
   const t = ws.transfer;
   const previewB = t?.buildings ?? ws.buildings, previewR = t?.roads ?? ws.roads;
   const runs = ws.batch.runs.length;
+  const sensitivityRuns = (ws.osmBatch?.runs?.length ?? 0) + ws.floorsBatch.runs.length;
+  const totalRuns = runs + sensitivityRuns;
   const scenarios = useMemo(() => new Set(ws.batch.runs.map(r => r.scenario)).size || 3, [ws.batch.runs]);
 
   const exportGeo = () => {
@@ -183,7 +200,7 @@ export default function Screen16Report() {
       if (win) { win.document.write(html); win.document.close(); setTimeout(() => win.print(), 400); }
       else downloadFile('geosim-rapor.html', html, 'text/html');
     } else downloadFile('geosim-rapor.html', html, 'text/html');
-    if (format.includes('csv') && runs) exportCsv();
+    if (format.includes('csv') && totalRuns) exportCsv();
     if (format.includes('json')) exportManifest();
   };
 
@@ -215,7 +232,7 @@ export default function Screen16Report() {
         <Panel title="Ayrı veri çıktıları">
           <div className="gs-buttonrow" style={{ marginTop: 0 }}>
             <Button onClick={exportGeo}>Harita / GeoJSON</Button>
-            <Button disabled={!runs} onClick={exportCsv}>Koşu tablosu / CSV</Button>
+            <Button disabled={!totalRuns} onClick={exportCsv}>Koşu tablosu / CSV</Button>
             <Button onClick={exportManifest}>Manifest / JSON</Button>
           </div>
         </Panel>
@@ -229,8 +246,8 @@ export default function Screen16Report() {
         <p>{new Date().toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
         <div className="gs-paper-map"><MapPreview buildings={previewB} roads={previewR} theme="vector" ring={t?.ring} /></div>
         <div className="gs-paperstats">
-          <div><strong>3 × 3</strong><span>Senaryo / yoğunluk</span></div>
-          <div><strong>{runs ? `${runs} + ${ws.floorsBatch.runs.length}` : '90 + 60'}</strong><span>{runs ? 'Tamamlanan koşu' : 'Planlanan koşu'}</span></div>
+          <div><strong>{scenarios} × {runs ? new Set(ws.batch.runs.map(r => r.density)).size : 3}</strong><span>Senaryo × yoğunluk</span></div>
+          <div><strong>{totalRuns ? `${runs} + ${sensitivityRuns}` : '90 + 60'}</strong><span>{totalRuns ? 'Tamamlanan koşu' : 'Planlanan koşu'}</span></div>
           <div style={{ textAlign: 'right' }}><strong>%95</strong><span>Güven aralığı</span></div>
         </div>
         <div className="gs-paperwarning">{runs ? 'Ölçülen koşu sonuçları' : 'Henüz deney sonucu yok'} · Model saha verisiyle kalibre edilmemiştir. Karşılaştırmalar göreli etki olarak yorumlanır.</div>

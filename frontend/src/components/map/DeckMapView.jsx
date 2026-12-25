@@ -18,7 +18,7 @@ const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || 'TODO_MAPBOX_TOKEN_BUR
 const BACKEND_URL  = (import.meta.env.VITE_BACKEND_URL || 'http://localhost:8000').replace(/\/+$/, '');
 
 // Bina tespitinde kullanılan model ve güven eşiği
-const MODEL_PROVIDER   = 'roboflow';
+const MODEL_PROVIDER   = 'dinov3';
 const MODEL_CONFIDENCE = 0.4;
 
 // Bina renkleri kaynağa göre: OSM, yapay zekâ ile tespit edilen, elle çizilen

@@ -3,7 +3,7 @@ import { useWorkspace } from '../app/WorkspaceContext';
 import { Button, Check, Detail, Note, Panel, Pill, Steps } from '../app/ui';
 import { BACKEND_URL, MODEL_CONFIDENCE, fmt } from '../app/constants';
 
-const NAMES = { yolo: 'Yerel YOLOv8-seg', roboflow: 'Bulut model', geoai: 'Açık ağırlıklı hazır model (GeoAI)' };
+const NAMES = { dinov3: 'DINOv3s · HOTOSM (yerel ONNX)', yolo: 'Yerel YOLOv8-seg', roboflow: 'Bulut model', geoai: 'Açık ağırlıklı hazır model (GeoAI)' };
 const THRESHOLDS = [0.25, 0.4, 0.6];
 const STORE_KEY = 'geosim.frozenModel';
 
@@ -21,7 +21,7 @@ export default function Screen11Model() {
   // Ölçülen model, haritadaki son analizin değil, referansı çizilen arşiv kaydının modelidir
   const real = ws.evaluation?.thresholds?.results;
   const measuredProvider = ws.evaluation?.provider ?? ws.meta?.model_provider;
-  const rows = ['yolo', 'roboflow', 'geoai'].map(p => {
+  const rows = ['dinov3', 'yolo', 'roboflow', 'geoai'].map(p => {
     const status = providers.find(x => x.provider === p);
     const realF1 = real && p === measuredProvider ? THRESHOLDS.map(t => real.find(r => r.inference_confidence === t)?.methods.ai.f1 ?? null) : null;
     const complete = !!realF1 && realF1.every(Number.isFinite);
@@ -34,6 +34,8 @@ export default function Screen11Model() {
     : null;
   const bestIdx = best ? best.f1.indexOf(Math.max(...best.f1)) : -1;
   const anyMeasured = rows.some(r => r.measured);
+  // Yapılmamış adımlar yapılmış gibi görünmesin: ince ayar ağırlığı yoksa sıra ilk adımdadır
+  const tuned = !!rows.find(r => r.p === 'yolo')?.ready;
 
   const freeze = () => {
     if (!best || bestIdx < 0) {
@@ -56,7 +58,7 @@ export default function Screen11Model() {
 
   return (
     <>
-      <Steps items={['Eğitim pencereleri', 'İnce ayar', "D1'de karşılaştır", 'Modeli dondur']} current={frozen ? 3 : 2} />
+      <Steps items={['Eğitim pencereleri', 'İnce ayar', "D1'de karşılaştır", 'Modeli dondur']} current={frozen ? 3 : tuned || anyMeasured ? 2 : 0} />
       <div className="gs-cols wide">
         <div>
           <Panel title="D1 · model ve güven eşiği karşılaştırması" action={anyMeasured ? <Pill>Ölçülen</Pill> : <Pill tone="muted">Ölçüm bekleniyor</Pill>}>
@@ -89,10 +91,10 @@ export default function Screen11Model() {
           </Panel>
         </div>
         <div>
-          <Panel title="Veri ayrımı">
-            <Check title="Eğitim / 3 Türkiye penceresi">D1 ve T1–T3 ile kesişmez</Check>
-            <Check title="D1 doğrulama">Model ve eşik burada seçilir</Check>
-            <Check title="T1–T3 test">Seçim aşamasında kullanılmaz</Check>
+          <Panel title="Veri ayrımı kuralları">
+            <Check state="wait" title="Eğitim / 3 Türkiye penceresi">D1 ve T1–T3 ile kesişmez</Check>
+            <Check state={anyMeasured ? 'ok' : 'wait'} title="D1 doğrulama">Model ve eşik burada seçilir</Check>
+            <Check state="wait" title="T1–T3 test">Seçim aşamasında kullanılmaz</Check>
             <Note>Kazanan model yalnızca yapay zekâ kolundaki D1 F1 skoruna göre belirlenir. Hibritte aynı eşik kullanılır.</Note>
           </Panel>
           <Panel title="Seçilen yapılandırma">

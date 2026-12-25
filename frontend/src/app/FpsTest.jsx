@@ -37,7 +37,7 @@ export default function FpsTest({ sim, areaName, notify, drawing }) {
 
   return (
     <>
-      <button type="button" className="gs-button small" disabled={phase !== 'idle' || sim.status === 'building' || sim.status === 'error'}
+      <button type="button" className="gs-button sm" disabled={phase !== 'idle' || sim.status === 'building' || sim.status === 'error'}
         onClick={() => { setResult(null); setPhase('filling'); sim.fill(TARGET); }}>
         {phase === 'filling' ? 'Ağ dolduruluyor…' : phase === 'measuring' ? `Ölçülüyor (${SECONDS} sn)…` : '500 araç FPS testi'}
       </button>

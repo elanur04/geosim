@@ -1,5 +1,9 @@
 // Tüm fizik hesapları arayüz iş parçacığının dışında çalışır (araştırma önerisi: Web Worker).
 import { createSimController } from './simController.js';
+import { Simulation } from './engine.js';
+import { installLiveSim } from '../app/liveSim.js';
+
+installLiveSim(Simulation); // canlı izleme: 30 dk süre, kaldırıma yanaşarak park
 
 const controller = createSimController((message, transfer) => self.postMessage(message, transfer));
 let last = performance.now();

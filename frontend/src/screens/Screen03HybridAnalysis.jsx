@@ -5,7 +5,7 @@ import { Button, Check, Detail, Legend, Note, Panel, Pill, Stat, Stats } from '.
 import { MODEL_CONFIDENCE, SOURCE_STYLES, fmt } from '../app/constants';
 
 const css = rgb => `rgb(${rgb.join(',')})`;
-const PROVIDERS = { roboflow: 'Bulut model', geoai: 'GeoAI · yerel', yolo: 'Yerel YOLOv8-seg' };
+const PROVIDERS = { dinov3: 'DINOv3s · HOTOSM (yerel)', roboflow: 'Bulut model', geoai: 'GeoAI · yerel', yolo: 'Yerel YOLOv8-seg' };
 
 export default function Screen03HybridAnalysis() {
   const ws = useWorkspace();
@@ -14,13 +14,13 @@ export default function Screen03HybridAnalysis() {
   const aiDone = !!m && m.ai_scan_scale != null;
   const osmOk = m?.osm_layer_source === 'original_osm';
   const partial = aiDone && (failed > 0 || !!m.roboflow_error || !m.osm_input_complete);
-  const retry = () => ws.analyze({ lat: m?.center?.lat, lon: m?.center?.lon, zoom: m?.zoom ?? 17 });
+  const retry = () => ws.analyze({ lat: m?.center?.lat, lon: m?.center?.lon, zoom: m?.zoom ?? 17, name: ws.regionName });
 
   return (
     <>
       <Stats>
         <Stat label="Bina katmanı" value={fmt.int(ws.counts.building)} hint={`OSM ${fmt.int(ws.counts.osm)} · YZ ${fmt.int(ws.counts.ai)} · elle ${fmt.int(ws.counts.manual)}`} />
-        <Stat label="YZ ile eklenen" value={aiDone ? fmt.int(ws.counts.ai) : '—'} hint={aiDone ? `${fmt.int(m.ai_processed_detections)} işlenmiş / ${fmt.int(m.ai_raw_detections)} ham tespitten` : 'YZ taraması bekleniyor'} />
+        <Stat label="YZ ile eklenen" value={aiDone ? fmt.int(ws.counts.ai) : '—'} hint={m?.from_archive ? 'Kayıtlı analizden' : aiDone ? `${fmt.int(m.ai_processed_detections)} işlenmiş / ${fmt.int(m.ai_raw_detections)} ham tespitten` : 'YZ taraması bekleniyor'} />
         <Stat label="Tamamlanan karo" value={tiles ? `${tiles - failed} / ${tiles}` : '—'} hint={failed ? `${failed} karo yeniden denenmeli` : tiles ? 'Tüm karolar işlendi' : 'Karo bilgisi yok'} tone={failed ? 'amber' : undefined} />
         <Stat label="Yol ağı" value={fmt.int(ws.counts.road)} hint="Kayıtlı yol geometrisi" />
       </Stats>
@@ -49,7 +49,7 @@ export default function Screen03HybridAnalysis() {
           <Panel title="Kaynak & model">
             <Detail label="Bina verisi">{!m ? '—' : osmOk ? 'Özgün OSM' : 'Mapbox yedek katman'}</Detail>
             <Detail label="Çıkarım">{PROVIDERS[m?.model_provider] ?? '—'}</Detail>
-            <Detail label="Güven eşiği">{fmt.dec(MODEL_CONFIDENCE, 2)}</Detail>
+            <Detail label="Güven eşiği">{fmt.dec(m?.confidence ?? MODEL_CONFIDENCE, 2)}</Detail>
             <Detail label="OSM zaman damgası">{m?.osm_timestamp ? fmt.date(m.osm_timestamp) : 'Sağlayıcıda yok'}</Detail>
             <Detail label="Sunucu süresi">{m?.timings?.total_s != null ? `${fmt.dec(m.timings.total_s, 1)} sn` : '—'}</Detail>
             <div className="gs-buttonrow">

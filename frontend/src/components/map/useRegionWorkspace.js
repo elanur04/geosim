@@ -3,7 +3,7 @@ import { lineLengthM, rectangleRing, simplifyLine } from '../../app/geometry.js'
 
 const MIN_ROAD_M = 3, MIN_BUILDING_M = 2, SAMPLE_PX = 4;
 
-export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJson, setViewState, setError, setActiveRegionName, cancelAnalysis, backendUrl }) {
+export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJson, setViewState, setError, setActiveRegionName, cancelAnalysis, backendUrl, onOpen }) {
   const [region, setRegion] = useState(null);
   const [regions, setRegions] = useState([]);
   const [name, setName] = useState('Çalışma alanı');
@@ -28,6 +28,19 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
     } catch { /* Opening a specific region reports connection errors to the user. */ }
   }, [backendUrl]);
 
+  // Kayıtlı çalışma alanını yeniden adlandırır (yeni sürüm) veya tüm sürümleriyle siler
+  const renameSaved = useCallback(async (r, newName) => {
+    const response = await fetch(`${backendUrl}/api/regions/${r.id}/name`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision: r.revision, name: newName }) });
+    if (!response.ok) { const d = await response.json().catch(() => ({})); throw new Error(typeof d.detail === 'string' ? d.detail : 'Ad değiştirilemedi.'); }
+    await loadRegions();
+  }, [backendUrl, loadRegions]);
+  const deleteSaved = useCallback(async r => {
+    const response = await fetch(`${backendUrl}/api/regions/${r.id}`, { method: 'DELETE' });
+    if (!response.ok) { const d = await response.json().catch(() => ({})); throw new Error(typeof d.detail === 'string' ? d.detail : 'Silinemedi.'); }
+    await loadRegions();
+  }, [backendUrl, loadRegions]);
+
   const showCollection = useCallback(collection => {
     setGeoJson(collection);
     setRoadsGeoJson({ type: 'FeatureCollection', features: collection.features.filter(f => f.properties?.type === 'road') });
@@ -39,21 +52,24 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
     history.current = []; setUndoCount(0);
   }, []);
 
+  // Açılırsa kaydı, açılamazsa null döndürür. onOpen: önceki alana ait seçim ve simülasyon kopyası temizlensin diye
   const openRegion = useCallback(async (id = 'bartin') => {
-    if (dirty) { setError('Önce değişiklikleri kaydedin veya geri alın.'); return; }
+    if (dirty) { setError('Önce değişiklikleri kaydedin veya geri alın.'); return null; }
     cancelAnalysis(); setBusy(true); setError('');
     try {
       const response = await fetch(`${backendUrl}/api/regions/${id}`);
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Bölge açılamadı.');
+      onOpen?.(data);
       reset(); setRegion(data); setName(data.name); setActiveRegionName(data.name);
       setCoverageReviewed(data.quality.coverage_reviewed);
       showCollection(data.collection);
       const b = data.collection.meta.bounds;
       setViewState(v => ({ ...v, latitude: (b.north + b.south) / 2, longitude: (b.east + b.west) / 2, zoom: 16.5, pitch: 0, bearing: 0 }));
-    } catch (e) { setError(e.message); }
+      return data;
+    } catch (e) { setError(e.message); return null; }
     finally { setBusy(false); }
-  }, [dirty, cancelAnalysis, backendUrl, reset, showCollection, setActiveRegionName, setError, setViewState]);
+  }, [dirty, cancelAnalysis, backendUrl, reset, showCollection, setActiveRegionName, setError, setViewState, onOpen]);
 
   const change = useCallback(next => {
     if (!geoJson) return;
@@ -294,7 +310,7 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
     finally { setBusy(false); }
   };
 
-  return { region, regions, loadRegions, name, setName: value => { setName(value); setDirty(true); }, dirty, busy, selected, selectedId,
+  return { region, regions, loadRegions, renameSaved, deleteSaved, name, setName: value => { setName(value); setDirty(true); }, dirty, busy, selected, selectedId,
     mode, points, vertex, undoCount, openRegion, reset, onMapClick, saveNew, beginDrawing, finishDrawing: () => finishDrawing(),
     onDragStart, onDrag, onDragEnd, onMapHover, onMapPress, dragPan, dragPreview,
     cancelDrawing: () => { setMode('select'); setPoints([]); setVertex(null); },

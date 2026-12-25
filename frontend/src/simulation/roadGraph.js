@@ -375,6 +375,8 @@ export function buildRoadGraph(features, options = {}) {
           id: `${w.id}:${b}${tag}`, wayId: w.id, osmId: w.props.osm_id ?? null, name: w.props.name ?? null,
           highway: hw, rank: CLASS_RANK[hw] ?? 1, lanes: ln.lanes, laneSource: ln.source, level: roadLevel(w.props), from: f, to: t,
           length, speed, freeFlowTime: length / speed, pts, cum: cumulativeLengths(pts),
+          // OSM dönüş yasakları yalnız kenarın bittiği (via) düğümde geçerlidir; turnRules.js okur
+          ...(Array.isArray(w.props.turn_restrictions) && w.props.turn_restrictions.length ? { restrictions: w.props.turn_restrictions } : {}),
         };
       };
       if (dir >= 0) edges.push(make(seg, from, to, '+'));
@@ -433,6 +435,7 @@ export function closeEdges(graph, match) {
   const edges = graph.edges.filter((e) => !test(e)).map((e) => ({ ...e }));
   const g = finalizeGraph(graph.origin, graph.nodes.map((n) => ({ ...n })), edges, graph.report);
   g.report = { ...graph.report, closedEdges: graph.edges.length - edges.length };
+  if (graph.baseNodeCount != null) g.baseNodeCount = graph.baseNodeCount;
   return g;
 }
 

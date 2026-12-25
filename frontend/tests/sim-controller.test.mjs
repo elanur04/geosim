@@ -118,7 +118,7 @@ test('araştırma profili: önerideki değerler uygulanır, seçilen ayarlar pro
   for (const [k, v] of Object.entries(RESEARCH_PROFILE)) assert.equal(s[k], v, k);
   const g = graphOptions(asked);
   assert.deepEqual([g.boundary, g.snapToleranceM, g.laneMode, g.speedMode], [null, 1.5, 'single', 'fixed']);
-  assert.deepEqual(simulationOptions(asked), { routing: 'static', junctionControl: 'simple', externalShare: 0, nodeHeadway: 2, turnSpeeds: false });
+  assert.deepEqual(simulationOptions(asked), { routing: 'static', junctionControl: 'simple', externalShare: 0, nodeHeadway: 2, turnSpeeds: false, turnRules: false });
   assert.equal(graphOptions({ boundary: null }).boundary, 'auto'); // gelişmiş profil eskisi gibi
 
   const wide = roads().map((r) => ({ ...r, properties: { ...r.properties, highway: 'primary', lanes: '4', signal_nodes: [11] } }));

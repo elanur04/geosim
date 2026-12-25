@@ -1,43 +1,5 @@
 /* GeoSim arayüz tasarım sistemi — design/geosim-dashboard-set/style.css'ten uyarlandı.
    Sabit 1600×1100 tuval yerine pencereye göre esneyen yerleşim kullanılır. */
-:root {
-  --gs-bg: #070d12;
-  --gs-app: #0b1219;
-  --gs-header: #0c151c;
-  --gs-sidebar: #0d171f;
-  --gs-panel: #101d26;
-  --gs-panel-2: #13222c;
-  --gs-input: #0e1a23;
-  --gs-line: #24323c;
-  --gs-line-2: #263943;
-  --gs-line-3: #344853;
-  --gs-text: #dfebef;
-  --gs-text-2: #c2d4dd;
-  --gs-muted: #8aa1ae;
-  --gs-dim: #6f8798;
-  --gs-accent: #6de7c3;
-  --gs-accent-ink: #0d322b;
-  --gs-accent-soft: #18372f;
-  --gs-accent-text: #8cf0ce;
-  --gs-amber: #efb675;
-  --gs-amber-soft: #30271c;
-  --gs-red: #e0857a;
-  --gs-blue: #5fa8d8;
-  /* Ek tonlar: sık kullanılan kenarlık / harita üstü kutu renkleri */
-  --gs-accent-2: #4fb79a;
-  --gs-accent-line: #4b7d6c;
-  --gs-accent-strong: #4fd1a8;
-  --gs-overlay: #0b1920;
-  --gs-overlay-line: #38535d;
-  /* Veri renkleri (harita katmanları app/palette.js ile aynı): iyi / dikkat / kötü, kapatma, akış artışı / azalışı */
-  --gs-good: #5cc88c;
-  --gs-warn: #f0aa46;
-  --gs-bad: #e2483c;
-  --gs-closure: #ffb75b;
-  --gs-flow-up: #f45442;
-  --gs-flow-down: #4c92f5;
-  --gs-mono: Consolas, 'Cascadia Mono', monospace;
-}
 
 .gs, .gs * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
@@ -215,7 +177,9 @@ select.gs-input { appearance: auto; }
 .gs-maptoggle button:first-child { border-radius: 6px 0 0 6px; }
 .gs-maptoggle button:last-child { border-radius: 0 6px 6px 0; }
 .gs-maptoggle button + button { border-left: 0; }
-.gs-maptip { position: absolute; top: 54px; right: 74px; z-index: 3; font-size: 10px; color: var(--gs-muted); background: color-mix(in srgb, var(--gs-overlay) 78%, transparent); padding: 4px 8px; border-radius: 4px; pointer-events: none; }
+/* Fare ipucu birkaç saniye görünür, sonra haritayı kapatmamak için solar (2B/3B ya da sürükleme kipi değişince yeniden çıkar) */
+.gs-maptip { position: absolute; top: 22px; right: 74px; z-index: 3; font-size: 10px; color: var(--gs-text-2); background: color-mix(in srgb, var(--gs-overlay) 78%, transparent); padding: 4px 8px; border-radius: 4px; pointer-events: none; animation: gs-tip-out .8s 9s forwards; }
+@keyframes gs-tip-out { to { opacity: 0; visibility: hidden; } }
 .gs-livecharts { position: absolute; left: 18px; bottom: 27px; z-index: 3; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: color-mix(in srgb, var(--gs-overlay) 85%, transparent); border: 1px solid var(--gs-line-3); border-radius: 8px; backdrop-filter: blur(4px); pointer-events: none; }
 .gs-spark span { display: flex; justify-content: space-between; gap: 12px; font-size: 9px; letter-spacing: .05em; color: var(--gs-muted); text-transform: uppercase; margin-bottom: 2px; }
 .gs-spark b { font-size: 12px; letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; }
@@ -269,8 +233,8 @@ select.gs-input { appearance: auto; }
 .gs-maphint.below { top: 68px; max-width: calc(100% - 40px); text-align: center; }
 .gs-maptooltip { position: absolute; z-index: 5; pointer-events: none; background: color-mix(in srgb, var(--gs-panel) 96%, transparent); border: 1px solid var(--gs-line-3); border-radius: 5px; padding: 6px 9px; font-size: 11px; transform: translate(12px, 12px); white-space: nowrap; }
 .gs-mapempty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--gs-muted); font-size: 12px; text-align: center; padding: 20px; z-index: 2; }
-.gs-mapwork { position: relative; height: calc(100vh - 250px); min-height: 600px; border: 1px solid var(--gs-line-2); border-radius: 9px; overflow: hidden; }
-.gs-floating { position: absolute; top: 20px; z-index: 4; max-height: calc(100% - 110px); overflow-y: auto; }
+.gs-mapwork { position: relative; height: calc(100vh - 268px); min-height: 480px; border: 1px solid var(--gs-line-2); border-radius: 9px; overflow: hidden; }
+.gs-floating { position: absolute; top: 20px; z-index: 4; max-height: calc(100% - 100px); overflow-y: auto; border-radius: 15px; }
 .gs-floating.left { left: 20px; width: 255px; }
 .gs-floating.right { right: 20px; width: 265px; }
 .gs-floating .gs-panel { background: color-mix(in srgb, var(--gs-panel) 96%, transparent); box-shadow: 0 15px 50px color-mix(in srgb, var(--gs-bg) 40%, transparent); padding: 18px; border-color: var(--gs-line-3); margin: 0; }
@@ -336,7 +300,7 @@ select.gs-input { appearance: auto; }
 .gs-effect > span { font-size: 12px; color: #a7c0cc; }
 .gs-effect b { font-size: 27px; font-weight: 500; }
 .gs-effect small { color: var(--gs-muted); font-size: 10px; }
-.gs-ci { height: 10px; position: relative; background: linear-gradient(90deg, transparent 49.5%, #5e6d76 49.5%, #5e6d76 50.5%, transparent 50.5%); }
+.gs-ci { grid-column: 1 / -1; order: 3; height: 12px; border-radius: 3px; position: relative; background: linear-gradient(90deg, transparent 49.5%, #5e6d76 49.5%, #5e6d76 50.5%, transparent 50.5%); }
 .gs-ci i { position: absolute; top: 3px; height: 4px; background: var(--gs-muted); border-radius: 3px; }
 .gs-ci i::after { content: ''; position: absolute; width: 9px; height: 9px; background: var(--gs-text-2); border-radius: 50%; left: 50%; top: -2.5px; margin-left: -4.5px; }
 .gs-matrix { display: grid; grid-template-columns: 130px repeat(3, minmax(0, 1fr)); gap: 12px; align-items: center; }
@@ -358,10 +322,11 @@ select.gs-input { appearance: auto; }
 .gs-matchmarks span { position: absolute; bottom: 0; font-size: 10px; color: #9cb3be; }
 .gs-matchmarks > div:nth-child(2) i { border-color: var(--gs-amber); }
 .gs-matchmarks > div:nth-child(3) i { border-style: dashed; border-color: var(--gs-muted); }
-.gs-shift-demo { height: 175px; position: relative; background: radial-gradient(var(--gs-line-3) 1px, transparent 1px); background-size: 14px 14px; border-radius: 6px; overflow: hidden; }
-.gs-footprint, .gs-roofprint { width: 125px; height: 98px; position: absolute; left: 31%; top: 45px; border: 2px solid #62b8ec; transform: rotate(-15deg); background: #2e718244; }
-.gs-roofprint { left: 39%; top: 21px; border-color: var(--gs-accent); background: color-mix(in srgb, var(--gs-accent-line) 27%, transparent); }
-.gs-shift-arrow { position: absolute; left: 63%; top: 65px; color: #b1e2d4; font-size: 18px; }
+.gs-shift-demo { height: 185px; position: relative; background: radial-gradient(var(--gs-line-3) 1px, transparent 1px); background-size: 14px 14px; border-radius: 6px; overflow: hidden; }
+.gs-footprint, .gs-roofprint { width: 110px; height: 78px; position: absolute; left: calc(50% - 55px); top: 34px; border: 2px solid #62b8ec; transform: rotate(-15deg); background: #2e718244; }
+.gs-roofprint { border-color: var(--gs-accent); background: color-mix(in srgb, var(--gs-accent-line) 27%, transparent); }
+.gs-shift-arrow i { display: inline-block; font-style: normal; }
+.gs-shift-arrow { position: absolute; left: calc(50% + 100px); top: 62px; color: #b1e2d4; font-size: 18px; }
 .gs-shift-demo small { position: absolute; bottom: 10px; width: 100%; text-align: center; font-size: 10px; color: var(--gs-muted); }
 .gs-loadchart { padding: 20px 0 15px; }
 .gs-loadchart > div { display: flex; gap: 14px; align-items: center; margin: 0 0 26px; font-size: 11px; }
@@ -394,7 +359,7 @@ select.gs-input { appearance: auto; }
 .gs-dialoghead > button { font-size: 20px; background: var(--gs-line); border: 1px solid var(--gs-overlay-line); border-radius: 5px; width: 35px; height: 35px; }
 .gs-dialoghead + p { font-size: 12px; margin-bottom: 25px; color: var(--gs-muted); }
 .gs-dialog section { padding: 18px; background: var(--gs-panel-2); border: 1px solid var(--gs-line-3); border-radius: 7px; }
-.gs-dialog dl { display: grid; grid-template-columns: 1fr auto; font-size: 11px; line-height: 1.7; gap: 13px; margin: 20px 0 0; }
+.gs-dialog dl { display: grid; grid-template-columns: minmax(96px, auto) minmax(0, 1fr); font-size: 11px; line-height: 1.7; gap: 13px; margin: 20px 0 0; }
 .gs-dialog dt { color: var(--gs-muted); }
 .gs-dialog dd { margin: 0; text-align: right; }
 .gs-protocol { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 20px 0 5px; font-size: 11px; color: #8faebd; }

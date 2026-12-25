@@ -1,39 +1,40 @@
-export const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || 'TODO_MAPBOX_TOKEN_BURAYA';
+import { PROTOCOL } from './mapboxTiles.js';
+const ENV = import.meta.env ?? {}; // Vite dışında (düğüm testleri) tanımsızdır
+export const MAPBOX_TOKEN = ENV.VITE_MAPBOX_TOKEN || 'TODO_MAPBOX_TOKEN_BURAYA';
 export const HAS_MAPBOX = !MAPBOX_TOKEN.startsWith('TODO');
-export const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:8000';
+export const BACKEND_URL = ENV.VITE_BACKEND_URL || 'http://localhost:8000';
 
-export const MODEL_PROVIDER = 'roboflow';
+export const MODEL_PROVIDER = 'dinov3';
 export const MODEL_CONFIDENCE = 0.4;
 
 export const INITIAL_VIEW = { longitude: 28.9485, latitude: 41.0295, zoom: 17, pitch: 0, bearing: 0 };
 
-export const PRESET_LOCATIONS = [
-  { name: 'Fatih, Balat, İstanbul', short: 'İstanbul / Balat', lat: 41.0295, lon: 28.9485, zoom: 17 },
-  { name: 'Kadıköy, Moda, İstanbul', short: 'İstanbul / Moda', lat: 40.9855, lon: 29.0275, zoom: 17 },
-  { name: 'Sultanahmet, İstanbul', short: 'İstanbul / Sultanahmet', lat: 41.0055, lon: 28.9765, zoom: 17 },
-];
+export { PRESET_LOCATIONS, areaPlaceName } from './places.js';
 
 // Araştırma önerisi (v16) yoğunluk düzeyleri; λ birimi araç/sn.
 export { DENSITIES as STUDY_DENSITIES } from '../simulation/engine.js';
 export const DENSITY_LABELS = { low: 'Düşük', medium: 'Orta', high: 'Yüksek' };
-export const SCENARIO_LABELS = { S0: 'Mevcut ağ', S1: 'Yol kapatma', S2: 'Yeni bağlantı' };
-export const SCENARIO_COLORS = { S0: '#5cc8ad', S1: '#e0a062', S2: '#5aa7d6' };
+export const SCENARIO_LABELS = { S0: 'Mevcut ağ', S1: 'Yol kapatma', S2: 'Yeni bağlantı', S3: 'Kapatma + yeni yol' };
+export const SCENARIO_COLORS = { S0: '#5cc8ad', S1: '#e0a062', S2: '#5aa7d6', S3: '#b48ae0' };
+// Önce / sonra haritalarının başlığı
+export const CHANGE_STATE = { S1: ['sokaklar açık', 'kapatma uygulandı'], S2: ['yeni yol yok', 'yeni yol açık'], S3: ['değişiklik yok', 'kapatma + yeni yol'] };
+// Etki kartlarının değişiklik türü
+export const CHANGE_KIND = { S1: 'closure', S2: 'connector', S3: 'both' };
 export const WARMUP_S = 60, MEASURE_S = 300;
 
 // Kaynağa göre bina renkleri (OSM mavi, YZ yeşil, elle sarı) — tasarım paletiyle
 export const SOURCE_STYLES = {
   osm: { label: 'Vektör bina', rgb: [117, 200, 244] },
-  ai: { label: 'YZ ekleme', rgb: [109, 231, 195] },
+  ai: { label: 'YZ ekleme', rgb: [81, 239, 211] },
   manual: { label: 'Elle çizilen', rgb: [244, 205, 111] },
 };
 export const ROAD_RGB = [255, 179, 92];
 
-export function buildingSource(properties) {
-  const source = properties?.source;
-  if (source === 'osm') return 'osm';
-  if (source === 'manual') return 'manual';
-  return 'ai';
-}
+// OSM yol sınıfının Türkçe adı (ekranda "residential" gibi ham etiket görünmesin)
+export { HIGHWAY_TR, roadClassLabel } from './roadLabels.js';
+
+// Bina kaynağı (osm / manual / ai) ve YZ süzgeci: Vite'a bağlı olmayan modülde (düğüm testleri içe aktarabilsin)
+export { buildingSource, withoutAiBuildings } from './buildingSource.js';
 
 // Mapbox uydu görüntüsü, Styles API karoları üzerinden: 'mapbox://styles/mapbox/satellite-v9' stilinin kullandığı
 // Raster Tiles API (v4/mapbox.satellite) bu hesapta 429 ile reddediliyor, Styles API karoları aynı görüntüyü veriyor.
@@ -43,8 +44,10 @@ export const MAPBOX_SATELLITE_STYLE = {
   sources: {
     mapbox: {
       type: 'raster',
-      tiles: [`https://api.mapbox.com/styles/v1/mapbox/satellite-v9/tiles/256/{z}/{x}/{y}@2x?access_token=${MAPBOX_TOKEN}`],
-      tileSize: 256, maxzoom: 21,
+      // Adres mapboxTiles.js yükleyicisine gider: önbellek ve günlük tavan orada
+      tiles: [`${PROTOCOL}://styles/v1/mapbox/satellite-v9/tiles/512/{z}/{x}/{y}@2x`],
+      // 512'lik karo aynı keskinlikte dörtte bir istek demektir. Zoom 18 @2x ≈ 0,11 m/piksel; daha yakında aynı karo büyütülür
+      tileSize: 512, maxzoom: 18,
       attribution: '© Mapbox © Maxar',
     },
   },

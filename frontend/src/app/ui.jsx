@@ -16,15 +16,18 @@ export function Panel({ title, action, children, className = '', style }) {
   );
 }
 
-export const Stat = ({ label, value, hint, tone }) => (
-  <div className="gs-stat">
-    <span>{label}</span>
+// icon: lucide bileşeni; metric: kartın vurgu rengi (blue | teal | violet | amber)
+export const Stat = ({ label, value, hint, tone, icon: Icon, metric }) => (
+  <div className="gs-stat" data-metric={metric}>
+    <span>{Icon && <Icon size={17} aria-hidden="true" />}{label}</span>
     <strong className={tone ? `gs-${tone}` : ''}>{value}</strong>
     <small>{hint}</small>
   </div>
 );
 
-export const Stats = ({ children, compact }) => <div className={`gs-stats${compact ? ' compact' : ''}`}>{children}</div>;
+export const Stats = ({ children, compact, className = '' }) => (
+  <div className={`gs-stats${compact ? ' compact' : ''}${className ? ` ${className}` : ''}`}>{children}</div>
+);
 
 export const Detail = ({ label, children, tone }) => (
   <div className="gs-detail"><span>{label}</span><b className={tone ? `gs-${tone}` : ''}>{children}</b></div>
@@ -87,15 +90,21 @@ export const Progress = ({ value }) => (
 
 export const Empty = ({ children, action }) => <div className="gs-empty">{children}{action && <div>{action}</div>}</div>;
 
-export function Dialog({ eyebrow, title, subtitle, onClose, children, footer }) {
+export function Dialog({ eyebrow, title, subtitle, onClose, children, footer, narrow }) {
+  // Dinleyici bir kez bağlanır, güncel onClose'u ref'ten okur: her çizimde sökülüp takılınca (simülasyon oynarken saniyede
+  // onlarca kez) Esc olayı kaçıyordu. Yakalama aşamasında durdurulur; Esc arkadaki ekranın kısayollarını tetiklemez.
+  const closeRef = React.useRef(onClose), boxRef = React.useRef(null);
+  React.useEffect(() => { closeRef.current = onClose; });
   React.useEffect(() => {
-    const onKey = e => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+    const before = document.activeElement;
+    if (!boxRef.current?.contains(before)) boxRef.current?.focus();
+    const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closeRef.current(); } };
+    window.addEventListener('keydown', onKey, true);
+    return () => { window.removeEventListener('keydown', onKey, true); before?.focus?.(); };
+  }, []);
   return (
     <div className="gs-dialog-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="gs-dialog" role="dialog" aria-modal="true" aria-label={title}>
+      <div ref={boxRef} tabIndex={-1} className={`gs-dialog${narrow ? ' narrow' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="gs-dialoghead">
           <div><div className="gs-eyebrow">{eyebrow}</div><h2>{title}</h2></div>
           <button type="button" aria-label="Kapat" onClick={onClose}>×</button>

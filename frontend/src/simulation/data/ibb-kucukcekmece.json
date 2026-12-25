@@ -1,0 +1,355 @@
+{
+  "source": "İBB Açık Veri · Saatlik Trafik Yoğunluk Veri Seti (hourly-traffic-density-data-set)",
+  "url": "https://data.ibb.gov.tr/dataset/hourly-traffic-density-data-set",
+  "fetchedAt": "2026-12-25T10:48:33.030Z",
+  "window": {
+    "south": 40.9921138,
+    "west": 28.7771698,
+    "north": 40.9972964,
+    "east": 28.7840363
+  },
+  "cells": [
+    {
+      "cell": "sxk3ny",
+      "bounds": {
+        "south": 40.989990234375,
+        "north": 40.9954833984375,
+        "west": 28.773193359375,
+        "east": 28.7841796875
+      },
+      "weight": 0.6501752860530198
+    },
+    {
+      "cell": "sxk3nz",
+      "bounds": {
+        "south": 40.9954833984375,
+        "north": 41.0009765625,
+        "west": 28.773193359375,
+        "east": 28.7841796875
+      },
+      "weight": 0.34982471394698017
+    }
+  ],
+  "months": [
+    "Ekim 2024 Trafik Yoğunluk Verisi",
+    "Kasım 2024 Trafik Yoğunluk Verisi",
+    "Aralık 2024 Trafik Yoğunluk Verisi",
+    "Ocak 2025 Trafik Yoğunluk Verisi"
+  ],
+  "weekdaysOnly": true,
+  "note": "Hız: GPS örneklerinin ortalaması (km/sa). relativeVolume: örneklenen araç sayısının zirveye oranı; gerçek hacim değildir.",
+  "hours": [
+    {
+      "hour": 0,
+      "records": 170,
+      "speedMedianKmh": 20.69964942789396,
+      "speedP25Kmh": 20.34982471394698,
+      "speedP75Kmh": 21.69964942789396,
+      "probeVehiclesMedian": 43.901051716318115,
+      "perCellMedianKmh": {
+        "sxk3ny": 20,
+        "sxk3nz": 22
+      },
+      "relativeVolume": 0.2611619654052279
+    },
+    {
+      "hour": 1,
+      "records": 170,
+      "speedMedianKmh": 22.34982471394698,
+      "speedP25Kmh": 21,
+      "speedP75Kmh": 23.34982471394698,
+      "probeVehiclesMedian": 20.300350572106037,
+      "perCellMedianKmh": {
+        "sxk3ny": 22,
+        "sxk3nz": 23
+      },
+      "relativeVolume": 0.12076429257515281
+    },
+    {
+      "hour": 2,
+      "records": 168,
+      "speedMedianKmh": 22,
+      "speedP25Kmh": 20.650175286053017,
+      "speedP75Kmh": 23.650175286053017,
+      "probeVehiclesMedian": 10.67491235697349,
+      "perCellMedianKmh": {
+        "sxk3ny": 22,
+        "sxk3nz": 22
+      },
+      "relativeVolume": 0.06350374268230774
+    },
+    {
+      "hour": 3,
+      "records": 168,
+      "speedMedianKmh": 24,
+      "speedP25Kmh": 23,
+      "speedP75Kmh": 26,
+      "probeVehiclesMedian": 11,
+      "perCellMedianKmh": {
+        "sxk3ny": 24,
+        "sxk3nz": 24
+      },
+      "relativeVolume": 0.06543764914838447
+    },
+    {
+      "hour": 4,
+      "records": 166,
+      "speedMedianKmh": 24,
+      "speedP25Kmh": 22.34982471394698,
+      "speedP75Kmh": 25.34982471394698,
+      "probeVehiclesMedian": 11,
+      "perCellMedianKmh": {
+        "sxk3ny": 24,
+        "sxk3nz": 24
+      },
+      "relativeVolume": 0.06543764914838447
+    },
+    {
+      "hour": 5,
+      "records": 166,
+      "speedMedianKmh": 21.69964942789396,
+      "speedP25Kmh": 21.34982471394698,
+      "speedP75Kmh": 22.69964942789396,
+      "probeVehiclesMedian": 58.250876430265095,
+      "perCellMedianKmh": {
+        "sxk3ny": 21,
+        "sxk3nz": 23
+      },
+      "relativeVolume": 0.34652731040268964
+    },
+    {
+      "hour": 6,
+      "records": 166,
+      "speedMedianKmh": 20.34982471394698,
+      "speedP25Kmh": 19.34982471394698,
+      "speedP75Kmh": 20.34982471394698,
+      "probeVehiclesMedian": 168.09894828368186,
+      "perCellMedianKmh": {
+        "sxk3ny": 20,
+        "sxk3nz": 21
+      },
+      "relativeVolume": 1
+    },
+    {
+      "hour": 7,
+      "records": 168,
+      "speedMedianKmh": 19.34982471394698,
+      "speedP25Kmh": 18.34982471394698,
+      "speedP75Kmh": 19.34982471394698,
+      "probeVehiclesMedian": 116.40105171631811,
+      "perCellMedianKmh": {
+        "sxk3ny": 19,
+        "sxk3nz": 20
+      },
+      "relativeVolume": 0.6924555620650346
+    },
+    {
+      "hour": 8,
+      "records": 168,
+      "speedMedianKmh": 17.34982471394698,
+      "speedP25Kmh": 16.69964942789396,
+      "speedP75Kmh": 18.34982471394698,
+      "probeVehiclesMedian": 81.15017528605301,
+      "perCellMedianKmh": {
+        "sxk3ny": 17,
+        "sxk3nz": 18
+      },
+      "relativeVolume": 0.4827524271544216
+    },
+    {
+      "hour": 9,
+      "records": 172,
+      "speedMedianKmh": 18.34982471394698,
+      "speedP25Kmh": 17.34982471394698,
+      "speedP75Kmh": 19,
+      "probeVehiclesMedian": 70.95052585815905,
+      "perCellMedianKmh": {
+        "sxk3ny": 18,
+        "sxk3nz": 19
+      },
+      "relativeVolume": 0.4220759652726902
+    },
+    {
+      "hour": 10,
+      "records": 170,
+      "speedMedianKmh": 18.34982471394698,
+      "speedP25Kmh": 17.69964942789396,
+      "speedP75Kmh": 18.69964942789396,
+      "probeVehiclesMedian": 66.2508764302651,
+      "perCellMedianKmh": {
+        "sxk3ny": 18,
+        "sxk3nz": 19
+      },
+      "relativeVolume": 0.39411832796515106
+    },
+    {
+      "hour": 11,
+      "records": 172,
+      "speedMedianKmh": 18.34982471394698,
+      "speedP25Kmh": 17.34982471394698,
+      "speedP75Kmh": 18.34982471394698,
+      "probeVehiclesMedian": 64.97701578960972,
+      "perCellMedianKmh": {
+        "sxk3ny": 18,
+        "sxk3nz": 19
+      },
+      "relativeVolume": 0.3865402874499563
+    },
+    {
+      "hour": 12,
+      "records": 172,
+      "speedMedianKmh": 17.69964942789396,
+      "speedP25Kmh": 17.34982471394698,
+      "speedP75Kmh": 18.34982471394698,
+      "probeVehiclesMedian": 67.90105171631812,
+      "perCellMedianKmh": {
+        "sxk3ny": 17,
+        "sxk3nz": 19
+      },
+      "relativeVolume": 0.40393501809261223
+    },
+    {
+      "hour": 13,
+      "records": 172,
+      "speedMedianKmh": 17.34982471394698,
+      "speedP25Kmh": 16.69964942789396,
+      "speedP75Kmh": 17.69964942789396,
+      "probeVehiclesMedian": 80.97526292907952,
+      "perCellMedianKmh": {
+        "sxk3ny": 17,
+        "sxk3nz": 18
+      },
+      "relativeVolume": 0.48171189502284445
+    },
+    {
+      "hour": 14,
+      "records": 172,
+      "speedMedianKmh": 17.34982471394698,
+      "speedP25Kmh": 16.34982471394698,
+      "speedP75Kmh": 17.34982471394698,
+      "probeVehiclesMedian": 80.62543821513255,
+      "perCellMedianKmh": {
+        "sxk3ny": 17,
+        "sxk3nz": 18
+      },
+      "relativeVolume": 0.4796308307596903
+    },
+    {
+      "hour": 15,
+      "records": 172,
+      "speedMedianKmh": 16.69964942789396,
+      "speedP25Kmh": 16.34982471394698,
+      "speedP75Kmh": 17.34982471394698,
+      "probeVehiclesMedian": 73.0759640732916,
+      "perCellMedianKmh": {
+        "sxk3ny": 16,
+        "sxk3nz": 18
+      },
+      "relativeVolume": 0.4347199362007277
+    },
+    {
+      "hour": 16,
+      "records": 172,
+      "speedMedianKmh": 17,
+      "speedP25Kmh": 16.34982471394698,
+      "speedP75Kmh": 17.34982471394698,
+      "probeVehiclesMedian": 85.45052585815905,
+      "perCellMedianKmh": {
+        "sxk3ny": 17,
+        "sxk3nz": 17
+      },
+      "relativeVolume": 0.5083346846046516
+    },
+    {
+      "hour": 17,
+      "records": 170,
+      "speedMedianKmh": 17.34982471394698,
+      "speedP25Kmh": 16.69964942789396,
+      "speedP75Kmh": 17.69964942789396,
+      "probeVehiclesMedian": 82,
+      "perCellMedianKmh": {
+        "sxk3ny": 17,
+        "sxk3nz": 18
+      },
+      "relativeVolume": 0.4878079300152297
+    },
+    {
+      "hour": 18,
+      "records": 170,
+      "speedMedianKmh": 16.34982471394698,
+      "speedP25Kmh": 16,
+      "speedP75Kmh": 17.34982471394698,
+      "probeVehiclesMedian": 105.19789656736376,
+      "perCellMedianKmh": {
+        "sxk3ny": 16,
+        "sxk3nz": 17
+      },
+      "relativeVolume": 0.6258093678839263
+    },
+    {
+      "hour": 19,
+      "records": 168,
+      "speedMedianKmh": 16.34982471394698,
+      "speedP25Kmh": 16,
+      "speedP75Kmh": 17,
+      "probeVehiclesMedian": 124.95052585815905,
+      "perCellMedianKmh": {
+        "sxk3ny": 16,
+        "sxk3nz": 17
+      },
+      "relativeVolume": 0.7433153338193049
+    },
+    {
+      "hour": 20,
+      "records": 168,
+      "speedMedianKmh": 17.34982471394698,
+      "speedP25Kmh": 16.34982471394698,
+      "speedP75Kmh": 17.34982471394698,
+      "probeVehiclesMedian": 81.52648993145067,
+      "perCellMedianKmh": {
+        "sxk3ny": 17,
+        "sxk3nz": 18
+      },
+      "relativeVolume": 0.484991076766688
+    },
+    {
+      "hour": 21,
+      "records": 164,
+      "speedMedianKmh": 17.69964942789396,
+      "speedP25Kmh": 17.34982471394698,
+      "speedP75Kmh": 18.69964942789396,
+      "probeVehiclesMedian": 69.72613935934461,
+      "perCellMedianKmh": {
+        "sxk3ny": 17,
+        "sxk3nz": 19
+      },
+      "relativeVolume": 0.41479224035165035
+    },
+    {
+      "hour": 22,
+      "records": 160,
+      "speedMedianKmh": 19.34982471394698,
+      "speedP25Kmh": 18.69964942789396,
+      "speedP75Kmh": 19.69964942789396,
+      "probeVehiclesMedian": 50.07596407329161,
+      "perCellMedianKmh": {
+        "sxk3ny": 19,
+        "sxk3nz": 20
+      },
+      "relativeVolume": 0.2978957607086511
+    },
+    {
+      "hour": 23,
+      "records": 160,
+      "speedMedianKmh": 20.34982471394698,
+      "speedP25Kmh": 19.34982471394698,
+      "speedP75Kmh": 20.34982471394698,
+      "probeVehiclesMedian": 45.27561350118557,
+      "perCellMedianKmh": {
+        "sxk3ny": 20,
+        "sxk3nz": 21
+      },
+      "relativeVolume": 0.2693390646607673
+    }
+  ]
+}

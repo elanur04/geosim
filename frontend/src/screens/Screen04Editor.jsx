@@ -3,7 +3,7 @@ import { GeoJsonLayer, ScatterplotLayer } from '@deck.gl/layers';
 import { useWorkspace } from '../app/WorkspaceContext';
 import GeoMap from '../app/GeoMap';
 import { Button, Detail, Field, Legend, Note, Panel, Pill } from '../app/ui';
-import { fmt } from '../app/constants';
+import { fmt, roadClassLabel } from '../app/constants';
 import { footprintArea, lineLengthM, polygonIssues } from '../app/geometry';
 
 const SOURCE_LABELS = { osm: 'OpenStreetMap', manual: 'Elle çizildi', roboflow: 'Yapay zekâ tespiti' };
@@ -56,7 +56,7 @@ function RoadForm({ f, e }) {
       <Field label="Yol genişliği (m)">
         <input className="gs-input" type="number" min="0.5" max="100" step="0.5" value={p.width ?? 3} onChange={ev => e.patchSelected({ width: Number(ev.target.value) })} />
       </Field>
-      <Detail label="Sınıf">{p.highway || p.class || 'residential'}</Detail>
+      <Detail label="Sınıf">{roadClassLabel(p.highway || p.class || 'residential')}</Detail>
       <Detail label="Uzunluk">{fmt.int(lineLengthM(f.geometry.coordinates))} m</Detail>
       <Detail label="Bağlantı bilgisi">{p.bridge && p.bridge !== 'no' ? 'Köprü' : p.tunnel && p.tunnel !== 'no' ? 'Tünel' : `Katman ${p.layer ?? 0}`}{p.osm_nodes ? ' · OSM düğümleri' : ' · 1,5 m tolerans'}</Detail>
       <Detail label="İnceleme" tone={p.review_status === 'reviewed' ? 'green' : 'amber'}>

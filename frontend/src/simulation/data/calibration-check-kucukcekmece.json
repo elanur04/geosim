@@ -1,0 +1,230 @@
+{
+  "createdAt": "2026-12-25T10:52:44.938Z",
+  "calibrationCreatedAt": "2026-12-25T10:52:38.968Z",
+  "seeds": [
+    202601,
+    202602
+  ],
+  "speedFactor": 0.4,
+  "peakRate": 0.7,
+  "fit": {
+    "rmseKmh": 2.0534957512157015,
+    "mapePct": 9.085184981108453
+  },
+  "validation": {
+    "rmseKmh": 2.071204359153784,
+    "mapePct": 8.982301617036512
+  },
+  "rows": [
+    {
+      "hour": 0,
+      "use": "fit",
+      "observed": 20.69964942789396,
+      "model": 19.182031317327358,
+      "modelAtCalibration": 19.182031317327358,
+      "completion": 0.676056338028169
+    },
+    {
+      "hour": 1,
+      "use": "validation",
+      "observed": 22.34982471394698,
+      "model": 19.45394722772791,
+      "modelAtCalibration": 19.45394722772791,
+      "completion": 0.811965811965812
+    },
+    {
+      "hour": 2,
+      "use": "fit",
+      "observed": 22,
+      "model": 19.537777471441732,
+      "modelAtCalibration": 19.537777471441732,
+      "completion": 0.7142857142857143
+    },
+    {
+      "hour": 3,
+      "use": "validation",
+      "observed": 24,
+      "model": 19.550251427201623,
+      "modelAtCalibration": 19.550251427201623,
+      "completion": 0.7142857142857143
+    },
+    {
+      "hour": 4,
+      "use": "fit",
+      "observed": 24,
+      "model": 19.550251427201623,
+      "modelAtCalibration": 19.550251427201623,
+      "completion": 0.7142857142857143
+    },
+    {
+      "hour": 5,
+      "use": "validation",
+      "observed": 21.69964942789396,
+      "model": 19.088345505481804,
+      "modelAtCalibration": 19.088345505481804,
+      "completion": 0.7011054421768708
+    },
+    {
+      "hour": 6,
+      "use": "fit",
+      "observed": 20.34982471394698,
+      "model": 17.66284138455845,
+      "modelAtCalibration": 17.66284138455845,
+      "completion": 0.7316043814432989
+    },
+    {
+      "hour": 7,
+      "use": "validation",
+      "observed": 19.34982471394698,
+      "model": 18.32512071986745,
+      "modelAtCalibration": 18.32512071986745,
+      "completion": 0.7442632850241546
+    },
+    {
+      "hour": 8,
+      "use": "fit",
+      "observed": 17.34982471394698,
+      "model": 18.759999863839226,
+      "modelAtCalibration": 18.759999863839226,
+      "completion": 0.7146681509754029
+    },
+    {
+      "hour": 9,
+      "use": "validation",
+      "observed": 18.34982471394698,
+      "model": 18.81603801340684,
+      "modelAtCalibration": 18.81603801340684,
+      "completion": 0.7215140293405498
+    },
+    {
+      "hour": 10,
+      "use": "fit",
+      "observed": 18.34982471394698,
+      "model": 18.95033714900651,
+      "modelAtCalibration": 18.95033714900651,
+      "completion": 0.7371598709784137
+    },
+    {
+      "hour": 11,
+      "use": "validation",
+      "observed": 18.34982471394698,
+      "model": 18.982923504694465,
+      "modelAtCalibration": 18.982923504694465,
+      "completion": 0.7364493996569468
+    },
+    {
+      "hour": 12,
+      "use": "fit",
+      "observed": 17.69964942789396,
+      "model": 18.959068081352562,
+      "modelAtCalibration": 18.959068081352562,
+      "completion": 0.7369218500797448
+    },
+    {
+      "hour": 13,
+      "use": "validation",
+      "observed": 17.34982471394698,
+      "model": 18.730293387804327,
+      "modelAtCalibration": 18.730293387804327,
+      "completion": 0.7199300699300699
+    },
+    {
+      "hour": 14,
+      "use": "fit",
+      "observed": 17.34982471394698,
+      "model": 18.78422010793989,
+      "modelAtCalibration": 18.78422010793989,
+      "completion": 0.7241464621474518
+    },
+    {
+      "hour": 15,
+      "use": "validation",
+      "observed": 16.69964942789396,
+      "model": 18.84009169707889,
+      "modelAtCalibration": 18.84009169707889,
+      "completion": 0.7197250132205183
+    },
+    {
+      "hour": 16,
+      "use": "fit",
+      "observed": 17,
+      "model": 18.748941990000336,
+      "modelAtCalibration": 18.748941990000336,
+      "completion": 0.7224752859081217
+    },
+    {
+      "hour": 17,
+      "use": "validation",
+      "observed": 17.34982471394698,
+      "model": 18.781966467788337,
+      "modelAtCalibration": 18.781966467788337,
+      "completion": 0.713871170134895
+    },
+    {
+      "hour": 18,
+      "use": "fit",
+      "observed": 16.34982471394698,
+      "model": 18.380459741857745,
+      "modelAtCalibration": 18.380459741857745,
+      "completion": 0.7116109757512472
+    },
+    {
+      "hour": 19,
+      "use": "validation",
+      "observed": 16.34982471394698,
+      "model": 18.193569392048346,
+      "modelAtCalibration": 18.193569392048346,
+      "completion": 0.7460827343468397
+    },
+    {
+      "hour": 20,
+      "use": "fit",
+      "observed": 17.34982471394698,
+      "model": 18.76186668248625,
+      "modelAtCalibration": 18.76186668248625,
+      "completion": 0.7119768360094763
+    },
+    {
+      "hour": 21,
+      "use": "validation",
+      "observed": 17.69964942789396,
+      "model": 18.920557064583388,
+      "modelAtCalibration": 18.920557064583388,
+      "completion": 0.7338648153799207
+    },
+    {
+      "hour": 22,
+      "use": "fit",
+      "observed": 19.34982471394698,
+      "model": 19.132298924589712,
+      "modelAtCalibration": 19.132298924589712,
+      "completion": 0.7036585365853658
+    },
+    {
+      "hour": 23,
+      "use": "validation",
+      "observed": 20.34982471394698,
+      "model": 19.176385726854477,
+      "modelAtCalibration": 19.176385726854477,
+      "completion": 0.6921921921921922
+    }
+  ],
+  "code": {
+    "simulation/demand.js": "78c2c0e14a2535889873c1d80852d72ce7f996138eecccdc7b100360f7262d40",
+    "simulation/engine.js": "e6d12fc17f75146eb7366a3b89bafed8adb4b8b38dc63f910c97a8b4e6157164",
+    "simulation/geo.js": "a5c8f259b3b62137d1fb4a4113e7173c270aceb719c8a95d4a6976b055f5383a",
+    "simulation/idm.js": "579c1581227440df3117c97c8ec61dc0a1967752fa3c49ab60d10bb6d40acb79",
+    "simulation/impact.js": "9c706c3e06b311771a6b57f0d4dda09393b8dea0955b0ffef3a0732573d14123",
+    "simulation/junctions.js": "a6156c2006c6dc7a970e835d957c605ad151058cc066c526dc796a6bde873733",
+    "simulation/loadTest.js": "8a1f304e6a6a101d246a4ac765973a2b8ccd36d6b798bb09dac6fa5891b910e6",
+    "simulation/profiles.js": "3fcb99f717696dad75e9558ce3e5842017da29e39528c53e11045ac29dd89ea0",
+    "simulation/rng.js": "1e349302022af3c1be0558b710993a8f8e25ee304acaba20e28178f95d715903",
+    "simulation/roadGraph.js": "07dd16eeab6f8f3400dafe8ef212e20ffacbc0f2e033e5ec5c2bcbe82655a8fc",
+    "simulation/routing.js": "bb157e8047b5087a189e4ceb064f6812efc9226f05802981a8055b918ccdfaf4",
+    "simulation/scenarios.js": "e79fac1749ac2facc10d567ab9c34fb6120061ea35d23b98a446175c658e0d12",
+    "simulation/simController.js": "48518a4178d233e10e27d651b49d67abf35f3ed39aaf06b2f0e1973dccc62953",
+    "simulation/turnRules.js": "0472352d1760ce7ab9e6b59cfa1340ffcb87f63f073cb73b02da056dd0a3aa29",
+    "app/geometry.js": "11ffeda74b1f9330233c8fef3582b85f341bb49eb4dafbc4b32d7ba80ba298cb",
+    "app/laneGeometry.js": "afae08f17fbdb943c256d3b0016d31a041b5abcf363a54c5e049d7a6a082a3e1"
+  }
+}

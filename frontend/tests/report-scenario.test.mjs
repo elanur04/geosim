@@ -10,9 +10,9 @@ const road = { geometry: { type: 'LineString', coordinates: [[28.95, 41.03], [28
 test('harita SVG metni bina, yol ve senaryo çizgisini içerir', () => {
   assert.equal(mapSvg([], []), '');
   const before = mapSvg([building], [road]);
-  assert.ok(before.startsWith('<svg') && before.includes('<polygon') && !before.includes('#ffb75b') && !before.includes('NaN'));
-  assert.ok(mapSvg([building], [road], { closure: [road.geometry.coordinates] }).includes('#ffb75b'));
-  assert.ok(mapSvg([building], [road], { connector: road.geometry.coordinates }).includes(hexOf(PALETTE.accent)), 'yeni yol raporda da ekrandaki renkle');
+  assert.ok(before.startsWith('<svg') && before.includes('<polygon') && !before.includes(hexOf(PALETTE.closure)) && !before.includes('NaN'));
+  assert.ok(mapSvg([building], [road], { closure: [road.geometry.coordinates] }).includes(hexOf(PALETTE.closure)));
+  assert.ok(mapSvg([building], [road], { connector: road.geometry.coordinates }).includes(hexOf(PALETTE.newRoad)), 'yeni yol raporda da ekrandaki renkle');
 });
 
 test('senaryo geometrisi yalnız kurulan senaryoları verir', () => {
@@ -42,7 +42,7 @@ test('duyarlılık: kolun S0 koşuları ana S0 ile tohum tohum eşleştirilir', 
 
 test('renk sistemi: CSS değişkenleri ile harita renkleri aynı', async () => {
   const { readFileSync } = await import('node:fs');
-  const css = readFileSync(new URL('../src/styles/geosim.css', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/styles/tokens.css', import.meta.url), 'utf8');
   const v = (name) => css.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, 'i'))[1].toLowerCase();
   assert.equal(v('gs-accent'), hexOf(PALETTE.accent));
   assert.equal(v('gs-closure'), hexOf(PALETTE.closure));

@@ -33,7 +33,8 @@
 import { IDM_DEFAULTS, idmAcceleration } from './idm.js';
 import { mulberry32, deriveSeed, exponential } from './rng.js';
 import { makeOdSampler, DEFAULT_EXTERNAL_SHARE } from './demand.js';
-import { shortestRoute } from './routing.js';
+import { shortestRoute, shortestRouteByTurns } from './routing.js';
+import { movementRules } from './turnRules.js';
 import { makeProjection, pointAlong } from './geo.js';
 import { laneOffset, groupOffset, classWidth, LANE_WIDTH_M } from '../app/laneGeometry.js';
 import { JUNCTION_DEFAULTS, movementsConflict, classifyJunctions, signalState, signalDetails, updateActuatedSignals, relation, turnOf, angleDiff, endHeading, startHeading } from './junctions.js';
@@ -51,12 +52,14 @@ export const ROUTING_DEFAULTS = Object.freeze({ routing: 'dynamic', rerouteInter
 const MIN_SPEED_SHARE = 0.1;
 // Bu hızın üstündeyken çizgide zorla durdurulan araç "ani durma" sayılır (m/sn ≈ 11 km/sa)
 const HARD_STOP_SPEED = 3;
-const SIGNAL_LEAD_M = 40, SIGNAL_TAIL_M = 12; // dönüş sinyali: kavşağa kalan / kavşaktan sonra mesafe (m)
+// Dönüş sinyali: araç haritada dönüş eğrisinin başına (dur çizgisi) bu kadar kala yanar, eğri bitince söner (m)
+export const SIGNAL_LEAD_M = 15;
 // Yol veren araç, konforlu duruş mesafesine bu kadar metre kala yaklaşan akışı değerlendirmeye başlar
 const YIELD_ZONE_M = 15;
 // Boşluğu kabul eden sürücü bu süre boyunca kararına bağlı kalır (yalnız çok yakın araca karşı durur)
 const ACCEPT_HOLD_S = 3;
 const STOP_LINE_MARGIN_M = 0.5;
+const PARK_OVERRUN_M = 1; // park eden araç kenar sonunu bu kadar geçince (yavaşça) yolculuğu biter
 
 // (tohum, araç, kenar) -> [0, 1) sabit değer; RNG akışlarını tüketmez, böylece senaryolar aynı talebi görür.
 function hash01(a, b, c) {
@@ -78,6 +81,17 @@ const TURN_BRAKE_START = 0.5; // × konforlu yavaşlama (b)
 const LANE_LOOK_S = 5;
 // Şeridin başındaki araç kenar sonuna bu kadar yakın ve duruyorsa şerit tıkalı sayılır (m)
 const BLOCKED_HEAD_M = 10;
+// Viraj hızı: yol çizgisindeki kırılma (köşe) ya da kavşak olmayan düğümdeki bükülme, yanal ivme A_LAT'ı aşmayacak
+// hızla geçilir: R ≈ (L/2) / tan(θ/2) (L: köşeye komşu kısa parça, en çok BEND_SPAN_M), v = √(A_LAT·R).
+// 20°'den yumuşak kırılmalar yok sayılır. Çizimde yön, köşede ani dönmesin diye ±HEADING_SPAN_M aralığından alınır.
+const MAX_YAW_DEG_S = 150; // çizimde gövdenin en hızlı dönüşü (°/sn)
+const A_LAT = 2.0, BEND_MIN_DEG = 20, BEND_SPAN_M = 20, MIN_BEND_SPEED = 3, HEADING_SPAN_M = 3;
+export function bendSpeed(deflectionRad, spanM) {
+  const th = Math.abs(deflectionRad);
+  if (th < BEND_MIN_DEG * Math.PI / 180) return Infinity;
+  const R = (Math.min(spanM, BEND_SPAN_M) / 2) / Math.tan(Math.min(th, 3) / 2);
+  return Math.max(MIN_BEND_SPEED, Math.sqrt(A_LAT * Math.max(R, 0.5)));
+}
 
 // Kübik Bézier noktası ve türevi (p: dört kontrol noktası, u ∈ [0, 1])
 function bezier(p, u) {
@@ -104,6 +118,9 @@ export class Simulation {
     this.routingCfg = { ...ROUTING_DEFAULTS };
     for (const k of Object.keys(ROUTING_DEFAULTS)) if (options[k] !== undefined) this.routingCfg[k] = options[k];
     this.dynamic = this.routingCfg.routing === 'dynamic';
+    // Trafik kuralları (turnRules.js): OSM dönüş yasakları, otoyol giriş/çıkışı, yolun ortasında geri dönüş yasağı.
+    // Araştırma profili önerideki modeli korur (kapalı).
+    this.turnRules = (options.turnRules ?? true) ? movementRules(graph) : null;
     // Talep (kaynak/hedef) temel ağa (S0) göre üretilir: senaryolar aynı yolculuk kümesini görür.
     // Senaryo ağında rotası olmayan yolculuk 'ulaşılamaz' sayılır, başka bir hedefle değiştirilmez.
     this.od = makeOdSampler(demandGraph, weights, { externalShare });
@@ -111,6 +128,8 @@ export class Simulation {
     this.nextAdapt = 1;
     this.rngArrival = mulberry32(deriveSeed(seed, 0));
     this.rngOd = mulberry32(deriveSeed(seed, 1));
+    // Arzulanan hız çarpanı (İBB kalibrasyonu): kenar hız sınırı × speedFactor. 1 = önerideki model (bit bit aynı).
+    this.speedFactor = options.speedFactor ?? 1;
     this.t = 0; this.tick = 0;
     this.nextArrival = exponential(this.rngArrival, rate);
     // kenar -> şerit -> araçlar (öndeki araç 0. indekste)
@@ -184,6 +203,14 @@ export class Simulation {
     if (this.edgeFlow && now > this.warmup && now <= this.warmup + this.measure + 1e-9) this.edgeFlow[ei]++;
   }
 
+  // Canlı yük değişimi (yalnız canlı izleme): varış hızı koşu durmadan değişir; sonraki varış yeni hıza göre çekilir.
+  // Deney koşularında kullanılmaz (ortak rastgele sayı dizisi bozulur).
+  setRate(rate) {
+    if (!(rate > 0)) return;
+    this.rate = rate;
+    this.nextArrival = this.t + exponential(this.rngArrival, rate);
+  }
+
   get vehicleCount() { let n = 0; for (const qs of this.queues) for (const q of qs) n += q.length; return n; }
   get finished() { return this.t >= this.warmup + this.measure - 1e-9; }
 
@@ -193,8 +220,13 @@ export class Simulation {
 
   _route(o, d) {
     const key = o * this.graph.nodes.length + d;
-    if (!this.routeCache.has(key)) this.routeCache.set(key, shortestRoute(this.graph, o, d));
+    if (!this.routeCache.has(key)) this.routeCache.set(key, this._path(o, d));
     return this.routeCache.get(key);
+  }
+
+  // En kısa rota; kurallar açıksa kavşakta yalnız izinli hareketlerle (fromEdge: aracın şu an sonunda olduğu kenar)
+  _path(o, d, cost = null, fromEdge = null) {
+    return this.turnRules ? shortestRouteByTurns(this.graph, o, d, this.turnRules, { cost, fromEdge }) : shortestRoute(this.graph, o, d, cost);
   }
 
   // Sürücünün algıladığı kenar maliyeti: güncel tahmin × kişisel algı katsayısı (+ geri dönüş cezası).
@@ -217,14 +249,33 @@ export class Simulation {
       const ref = od ? this._route(od[0], od[1]) : null; // serbest akış referansı (gecikme oranı için)
       if (!ref || !ref.edges.length) { this.stats.unroutable++; continue; }
       const id = this.nextId++, [origin, dest] = od;
-      const route = this.dynamic ? (shortestRoute(this.graph, origin, dest, this._driverCost(id, null)) ?? ref) : ref;
+      const route = this.dynamic ? (this._path(origin, dest, this._driverCost(id, null)) ?? ref) : ref;
       const gw = this.graph.nodes;
       if (gw[origin].gateway || gw[dest].gateway) this.stats.external++;
       if (gw[origin].gateway && gw[dest].gateway) this.stats.through++;
+      // Serbest akış referansı park ederek durmayı da içerir; yoksa boş yolda bile gecikme oranı 1'in üstünde çıkardı
+      const parks = this.turnSpeeds && !gw[dest].gateway;
+      const lastEdge = this.graph.edges[ref.edges[ref.edges.length - 1]];
       this.backlog.push({ id, origin, dest, route: [...route.edges], routeIdx: 0, lane: 0, pos: 0, v: 0, created, entered: NaN,
-        freeFlow: ref.time, traveled: 0, distance: 0, waitSince: null, edge: route.edges[0],
+        freeFlow: ref.time + (parks ? this._parkExtra(lastEdge.speed * this.speedFactor) : 0), traveled: 0, distance: 0, waitSince: null, edge: route.edges[0],
         nextReroute: Infinity });
     }
+  }
+
+  // Park ederek durmanın serbest sürüşe göre ek süresi (sn): tek araç, IDM ile v hızından kenar sonuna yaklaşır
+  _parkExtra(v) {
+    this._parkCache ??= new Map();
+    const key = Math.round(v * 10);
+    if (this._parkCache.has(key)) return this._parkCache.get(key);
+    const D = 200, p = this.idm;
+    let pos = 0, speed = v, t = 0;
+    while (pos < D && t < 600) {
+      const a = idmAcceleration(speed, v, D - pos + p.s0 + PARK_OVERRUN_M, 0, p), nv = Math.max(0, speed + a * this.dt);
+      pos += 0.5 * (speed + nv) * this.dt; speed = nv; t += this.dt;
+    }
+    const extra = Math.max(0, t - D / Math.max(v, 0.1));
+    this._parkCache.set(key, extra);
+    return extra;
   }
 
   // Kenar süresi tahminlerini gözlenen hızlarla güncelle (üstel hareketli ortalama).
@@ -247,26 +298,26 @@ export class Simulation {
     let veh = null;
     for (const qs of this.queues) for (const q of qs) for (const v of q) if (v.id === vid) veh = v;
     if (!veh) return { ok: false, reason: 'gone' };
-    const plan = (start) => {
+    const plan = (startEdge) => {
       const out = [];
-      let from = start;
+      let from = this.graph.edges[startEdge].to, last = startEdge;
       for (const w of waypoints) {
         if (w === from) continue;
-        const r = shortestRoute(this.graph, from, w);
+        const r = this._path(from, w, null, last);
         if (!r) return null;
-        out.push(...r.edges); from = w;
+        out.push(...r.edges); from = w; last = r.edges[r.edges.length - 1];
       }
       return out;
     };
     const cur = veh.route[veh.routeIdx];
-    let prefix = [], edges = plan(this.graph.edges[cur].to);
+    let prefix = [], edges = plan(cur);
     if (!edges) return { ok: false, reason: 'unreachable' };
     if (!edges.length) return { ok: false, reason: 'here' };
     // Araç bulunduğu şeritten yeni rotanın ilk hareketini yapamıyorsa önce eski rotadaki sonraki kenara geçer
     if (!((this._laneMask(cur, edges[0]) >> veh.lane) & 1)) {
       const keep = veh.route[veh.routeIdx + 1];
       if (keep != null) {
-        const alt = plan(this.graph.edges[keep].to);
+        const alt = plan(keep);
         if (!alt) return { ok: false, reason: 'unreachable' };
         prefix = [keep]; edges = alt;
       }
@@ -284,7 +335,7 @@ export class Simulation {
     if (veh.routeIdx + 1 >= veh.route.length) return;
     const cur = veh.route[veh.routeIdx], from = this.graph.edges[cur].to;
     if (from === veh.dest) return;
-    const r = shortestRoute(this.graph, from, veh.dest, this._driverCost(veh.id, cur));
+    const r = this._path(from, veh.dest, this._driverCost(veh.id, cur), cur);
     if (!r || !r.edges.length) return;
     const old = veh.route.slice(veh.routeIdx + 1);
     if (old.length === r.edges.length && old.every((ei, i) => ei === r.edges[i])) return;
@@ -373,7 +424,36 @@ export class Simulation {
   _turnSpeed(inEi, outEi) {
     const turn = turnOf(this.inHeading[inEi], this.outHeading[outEi]);
     if (turn === 'uturn') return TURN_SPEEDS.uturn;
-    return turn !== 'straight' && this.junctionNode[this.graph.edges[inEi].to] ? TURN_SPEEDS[turn] : Infinity;
+    if (turn !== 'straight' && this.junctionNode[this.graph.edges[inEi].to]) return TURN_SPEEDS[turn];
+    // Ara düğümde yolun bükülmesi: viraj hızı (kısa parçalar arasında keskin kırılma yavaş geçilir)
+    const g = this.graph, d = (this.outHeading[outEi] - this.inHeading[inEi]);
+    return bendSpeed(Math.atan2(Math.sin(d), Math.cos(d)), Math.min(g.edges[inEi].length, g.edges[outEi].length));
+  }
+
+  // Kenar içindeki köşeler: [{ at: kenar başından m, v: viraj hızı }] (ilk kullanımda)
+  _bends(ei) {
+    this._bendCache ??= new Array(this.graph.edges.length);
+    if (this._bendCache[ei]) return this._bendCache[ei];
+    const { pts, cum } = this.graph.edges[ei], out = [];
+    for (let k = 1; k + 1 < pts.length; k++) {
+      const h0 = Math.atan2(pts[k][1] - pts[k - 1][1], pts[k][0] - pts[k - 1][0]), h1 = Math.atan2(pts[k + 1][1] - pts[k][1], pts[k + 1][0] - pts[k][0]);
+      const v = bendSpeed(Math.atan2(Math.sin(h1 - h0), Math.cos(h1 - h0)), Math.min(cum[k] - cum[k - 1], cum[k + 1] - cum[k]));
+      if (Number.isFinite(v)) out.push({ at: cum[k], v });
+    }
+    return (this._bendCache[ei] = out);
+  }
+
+  // Kenar içindeki ilk viraja göre ivme sınırı (dönüş hızındaki gibi sabit yavaşlamayla yaklaşma)
+  _bendLimit(veh, edge) {
+    let lim = Infinity;
+    for (const b of this._bends(edge.index)) {
+      if (b.at < veh.pos - 1 || veh.v <= b.v) continue;
+      const d = b.at - veh.pos;
+      if (d > 120) break;
+      const need = (veh.v * veh.v - b.v * b.v) / (2 * Math.max(d, 0.5));
+      if (need >= TURN_BRAKE_START * this.idm.b) lim = Math.min(lim, -Math.min(need, 2 * this.idm.b));
+    }
+    return lim;
   }
 
   // Kuyruk başındaki aracın dönüş için ivme sınırı (m/sn², negatif) ya da Infinity. Sürücü, düğüme dönüş hızıyla
@@ -553,7 +633,20 @@ export class Simulation {
   }
 
   // Araç sinyali (çizim): 0 yok, 1 sol, 2 sağ. positions() ile aynı sırada.
-  // Kavşağa ≤ SIGNAL_LEAD_M kala ve kavşak eğrisi boyunca (≤ SIGNAL_TAIL_M) dönüş yönüne yanar.
+  // Çizimde aracın kenar üzerindeki konumu: aynı _drawPoint mantığı. Kenara bir kavşak eğrisiyle girildiyse çizim yolu
+  // önce eğri (c.length), sonra düz kısım (inner); araç kenarın sonuna (pos = e.length) vardığında dur çizgisindedir.
+  // Dönüş: { remain: dur çizgisine kalan çizim mesafesi (m), onCurve: araç hâlâ girdiği kavşağın eğrisinde mi }
+  _drawProgress(veh, ei, l) {
+    const dg = this._drawGeom(), e = this.graph.edges[ei], inner = Math.max(0, e.length - dg.aS[ei] - dg.aE[ei]);
+    const s = Math.min(Math.max(veh.pos, 0), e.length) / e.length;
+    const pi = veh.routeIdx > 0 ? veh.route?.[veh.routeIdx - 1] : undefined;
+    const curve = pi !== undefined && this.graph.edges[pi]?.to === e.from ? this._curve(pi, veh.fromLane ?? 0, ei, l).length : 0;
+    const D = s * (curve + inner);
+    return { remain: curve + inner - D, onCurve: curve > 0 && D < curve };
+  }
+
+  // Dönüş sinyali: araç dur çizgisine ≤ SIGNAL_LEAD_M kala dönüş yönüne yanar (kırmızıda çizgide bekleyen dönecek araç
+  // dahil), kavşağın dönüş eğrisi boyunca yanık kalır, yeni yola düz girince söner. 1 = sol / geri dönüş, 2 = sağ.
   turnSignals(target) {
     const n = this.vehicleCount, out = target && target.length >= n ? target : new Uint8Array(n);
     const g = this.graph; let i = 0;
@@ -566,11 +659,12 @@ export class Simulation {
       return turnOf(this.inHeading[route[idx]], this.outHeading[route[idx + 1]]);
     };
     for (let ei = 0; ei < this.queues.length; ei++) {
-      const e = g.edges[ei];
-      for (const q of this.queues[ei]) for (const veh of q) {
+      const qs = this.queues[ei];
+      for (let l = 0; l < qs.length; l++) for (const veh of qs[l]) {
+        const { remain, onCurve } = this._drawProgress(veh, ei, l);
         let c = 0;
-        if (veh.routeIdx + 1 < veh.route.length && e.length - veh.pos <= SIGNAL_LEAD_M) c = code(turnAt(veh.route, veh.routeIdx));
-        if (!c && veh.routeIdx > 0 && veh.pos <= SIGNAL_TAIL_M) c = code(turnAt(veh.route, veh.routeIdx - 1));
+        if (onCurve) c = code(turnAt(veh.route, veh.routeIdx - 1));
+        if (!c && veh.routeIdx + 1 < veh.route.length && remain <= SIGNAL_LEAD_M) c = code(turnAt(veh.route, veh.routeIdx));
         out[i++] = c;
       }
     }
@@ -645,7 +739,12 @@ export class Simulation {
     if (k > 0) { const l = queue[k - 1]; return { gap: l.pos - this.idm.length - veh.pos, speed: l.v }; }
     const dist = edge.length - veh.pos;
     const nextIdx = veh.routeIdx + 1;
-    if (nextIdx >= veh.route.length) return { gap: Infinity, speed: 0 }; // hedef kenar: serbest
+    if (nextIdx >= veh.route.length) {
+      // Hedef: alan sınırındaki kapıdan çıkan araç hızını korur (alanın dışında yoluna devam eder). İçerideki hedefe
+      // (bina / otopark) giden araç ise park eder gibi yavaşlar; ekranda tam hızla birden kaybolmaz. Gelişmiş profil.
+      if (!this.turnSpeeds || this.graph.nodes[edge.to].gateway) return { gap: Infinity, speed: 0 };
+      return { gap: dist + this.idm.s0 + PARK_OVERRUN_M, speed: 0 };
+    }
     // Kavşak: kurallı modelde sinyal / yol verme / boşalma aralığı; basit modelde kapı, araç oraya varana kadar
     // da meşgulse. Her iki durumda dur çizgisi durağan engel gibi davranır.
     let stop = null;
@@ -688,8 +787,9 @@ export class Simulation {
       for (const queue of this.queues[ei]) {
         for (let k = 0; k < queue.length; k++) {
           const veh = queue[k], { gap, speed } = this._leader(veh, k, queue, edge);
-          let a = idmAcceleration(veh.v, edge.speed, gap, speed, p);
+          let a = idmAcceleration(veh.v, this.speedFactor === 1 ? edge.speed : edge.speed * this.speedFactor, gap, speed, p);
           if (k === 0 && this.turnSpeeds) a = Math.min(a, this._turnLimit(veh, edge));
+          if (this.turnSpeeds) a = Math.min(a, this._bendLimit(veh, edge));
           acc.set(veh.id, a);
         }
       }
@@ -794,6 +894,7 @@ export class Simulation {
       overlapEvents: s.overlaps, gridlock: s.gridlock, hardStops: s.hardStops, junctionControl: this.junctionCfg.control,
       routing: this.routingCfg.routing, reroutes: s.reroutes,
       externalTripShare: s.arrivals ? s.external / s.arrivals : 0, throughTripShare: s.arrivals ? s.through / s.arrivals : 0,
+      ...(this.speedFactor !== 1 ? { speedFactor: this.speedFactor } : {}),
     };
   }
 
@@ -867,27 +968,46 @@ export class Simulation {
         // Gömülü kaymada çizim katmanının ekleyeceği kayma geri alınır (yakın görünümde nokta tam eğri üstünde)
         return c.baked ? { x: x - Math.sin(heading) * o, y: y + Math.cos(heading) * o, heading, off: o, baked: true } : { x, y, heading, off: o };
       }
-      const pt = pointAlong(e.pts, e.cum, aS + D - c.length);
+      const pt = this._smoothAlong(e, aS + D - c.length);
       return { x: pt.x, y: pt.y, heading: pt.heading, off };
     }
-    const pt = pointAlong(e.pts, e.cum, aS + s * inner);
+    const pt = this._smoothAlong(e, aS + s * inner);
     return { x: pt.x, y: pt.y, heading: pt.heading, off };
+  }
+
+  // Kenar üzerinde nokta; yön ±HEADING_SPAN_M arasındaki kirişten (köşede yön ve şerit kayması sıçramasın)
+  _smoothAlong(e, d) {
+    const pt = pointAlong(e.pts, e.cum, d);
+    if (e.pts.length < 3) return pt;
+    const a = pointAlong(e.pts, e.cum, d - HEADING_SPAN_M), b = pointAlong(e.pts, e.cum, d + HEADING_SPAN_M);
+    return Math.hypot(b.x - a.x, b.y - a.y) > 0.5 ? { x: pt.x, y: pt.y, heading: Math.atan2(b.y - a.y, b.x - a.x) } : pt;
   }
 
   // Çizim için araç durumu: [x, y, yön(rad), hız] — x,y aracın ön tamponu, graf orijinine göre metre ofseti.
   // Konum yol orta çizgisindedir; şeridin yanal kayması lateralOffsets() ile ayrı verilir (bkz. _drawPoint).
   positions(target) {
     const n = this.vehicleCount, data = target && target.length >= n * 4 ? target : new Float32Array(n * 4);
+    // Gövde yönü fiziksel dönüş hızıyla sınırlanır (MAX_YAW_DEG_S): çok kısa bağlantı parçalarında çizim yolu kırık
+    // olduğundan yön bir adımda 80°'yi aşabiliyordu (araç "savruluyordu"). Yalnız çizim.
+    const prev = this._yaw ?? new Map(), next = new Map(), maxTurn = MAX_YAW_DEG_S * Math.PI / 180;
     let i = 0;
     for (let ei = 0; ei < this.queues.length; ei++) {
       const qs = this.queues[ei];
       for (let l = 0; l < qs.length; l++) {
         for (const veh of qs[l]) {
           const pt = this._drawPoint(veh, ei, l);
-          data[i++] = pt.x; data[i++] = pt.y; data[i++] = this._bodyHeading(veh, ei, l, pt); data[i++] = veh.v;
+          let h = this._bodyHeading(veh, ei, l, pt);
+          const p = prev.get(veh.id);
+          if (p && this.t > p.t) {
+            const lim = maxTurn * (this.t - p.t), d = Math.atan2(Math.sin(h - p.h), Math.cos(h - p.h));
+            if (Math.abs(d) > lim) h = p.h + Math.sign(d) * lim;
+          } else if (p) h = p.h;
+          next.set(veh.id, { h, t: this.t });
+          data[i++] = pt.x; data[i++] = pt.y; data[i++] = h; data[i++] = veh.v;
         }
       }
     }
+    this._yaw = next;
     return { count: n, data };
   }
 
@@ -924,8 +1044,8 @@ export class Simulation {
     const bx = rx + Math.sin(rear.heading) * rear.off, by = ry - Math.cos(rear.heading) * rear.off;
     const dx = fx - bx, dy = fy - by;
     if (Math.hypot(dx, dy) < 0.3) return front.heading; // araç çok yavaş/kısa: teğet yön
-    const h = Math.atan2(dy, dx);
-    return Math.abs(angleDiff(front.heading, h)) > 60 ? front.heading : h; // geri dönüş (U) eğrisinde teğet yön
+    // Gövde = arka tampondan ön tampona kiriş: konumla sürekli değişir (teğete geçiş yapılırsa keskin dönüşte yön sıçrar)
+    return Math.atan2(dy, dx);
   }
 
   // positions() ile aynı sırada, araçların orta çizgiye göre sağa yanal kayması (m; tek yönlüde ortalı, çift yönlüde

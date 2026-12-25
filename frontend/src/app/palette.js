@@ -1,8 +1,9 @@
 // Tek renk sistemi: aynı anlam her ekranda, haritada, açıklama kutusunda ve raporda aynı renk.
 // CSS karşılıkları styles/geosim.css :root içindeki --gs-* değişkenleridir (değer değişirse ikisi birlikte değişmeli).
 export const PALETTE = Object.freeze({
-  accent: [109, 231, 195],   // --gs-accent: seçim, eklenen (yeni yol, YZ binası)
-  closure: [255, 183, 91],   // --gs-closure: kapatılan sokak
+  accent: [81, 239, 211],   // --gs-accent: seçim, eklenen (YZ binası)
+  newRoad: [150, 70, 240],   // senaryoya eklenen yol (akıcı yolun yeşilinden ve akış farkının kırmızı/mavisinden ayrı)
+  closure: [190, 255, 0],    // --gs-closure: kapatılan sokak (limon yeşili; başka hiçbir anlamda kullanılmaz)
   good: [92, 200, 140],      // --gs-good: akıcı / iyileşme
   warn: [240, 170, 70],      // --gs-warn: yavaş / dikkat
   bad: [226, 72, 60],        // --gs-bad: kuyruk / kötüleşme / alan dışı

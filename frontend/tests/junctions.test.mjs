@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildRoadGraph } from '../src/simulation/roadGraph.js';
-import { Simulation } from '../src/simulation/engine.js';
+import { Simulation, SIGNAL_LEAD_M } from '../src/simulation/engine.js';
 import { SEEDS } from '../src/simulation/rng.js';
 import { classifyJunctions, signalState, relation, turnOf, angleDiff, cycleFor, JUNCTION_DEFAULTS } from '../src/simulation/junctions.js';
 import { checkInvariants } from './helpers/invariants.mjs';
@@ -356,27 +356,34 @@ test('sinyalli kavşak: dönen ve kesişen araçların gövdeleri üst üste bin
   }
 });
 
-test('dönüş sinyali: sola/sağa dönecek araç kavşağa yaklaşırken yanar, düz giden yanmaz', () => {
+test('dönüş sinyali: dur çizgisine 15 m kala dönüş yönüne yanar, uzaktaki ve düz giden araç yanmaz', () => {
   const g = cross({ highway: 'secondary', lanes: '2', signal_nodes: [0] }, { highway: 'secondary', lanes: '2' });
   const sim = new Simulation(g, new Float64Array(g.nodes.length), { rate: 1.2, seed: SEEDS[0], warmup: 30, measure: 400 });
-  const seen = { 0: 0, 1: 0, 2: 0 }, wrong = [];
+  const seen = { 0: 0, 1: 0, 2: 0 }, wrong = [], early = [];
+  let nearChecked = 0;
   while (!sim.finished) {
     sim.step();
     if (sim.tick % 5) continue;
     const b = sim.turnSignals(), ids = sim.vehicleIds();
     for (let i = 0; i < ids.length; i++) seen[b[i]]++;
-    for (const qs of sim.queues) for (const q of qs) for (const v of q) {
-      const e = sim.graph.edges[v.edge];
-      if (sim.graph.edges[v.edge].length - v.pos > 40 || v.routeIdx + 1 >= v.route.length) continue;
+    for (let ei = 0; ei < sim.queues.length; ei++) sim.queues[ei].forEach((q, l) => q.forEach((v) => {
+      const got = b[ids.indexOf(v.id)];
+      const { remain, onCurve } = sim._drawProgress(v, ei, l);
+      // SIGNAL_LEAD_M'den uzak ve kavşak eğrisinde olmayan araç sinyal vermez
+      if (remain > SIGNAL_LEAD_M + 1e-9 && !onCurve) { if (got) early.push([v.id, +remain.toFixed(2), got]); return; }
+      if (onCurve || v.routeIdx + 1 >= v.route.length) return;
       const ec = sim.jx.edgeControl[v.edge];
-      if (!ec || ec === 'internal') continue;
+      if (!ec || ec === 'internal') return;
       const t = sim._movement(v.route, v.routeIdx, ec.control, ec.approach)?.turn;
       const want = t === 'left' || t === 'uturn' ? 1 : t === 'right' ? 2 : 0;
-      const got = sim.turnSignals()[ids.indexOf(v.id)];
+      nearChecked++;
       if (want !== got) wrong.push([v.id, t, got]);
-    }
+    }));
   }
+  assert.equal(SIGNAL_LEAD_M, 15);
   assert.ok(seen[1] > 0 && seen[2] > 0 && seen[0] > 0, JSON.stringify(seen));
+  assert.ok(nearChecked > 20, `dur çizgisine yakın kontrol edilen araç: ${nearChecked}`);
+  assert.equal(early.length, 0, `erken yanan: ${JSON.stringify(early.slice(0, 3))}`);
   assert.equal(wrong.length, 0, JSON.stringify(wrong.slice(0, 3)));
 });
 

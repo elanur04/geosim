@@ -1,0 +1,41 @@
+/* GeoSim — tasarım belirteçleri (renk, çizgi, yazı tipi). Tek kaynak: bileşen dosyaları bu değişkenleri kullanır.
+   Görünüm: gece mavisi zemin, camgöbeği vurgu. */
+:root {
+  --gs-bg: #070d1c;
+  --gs-app: #090f20;
+  --gs-header: #0d1529;
+  --gs-sidebar: #0c1427;
+  --gs-panel: #121e36;
+  --gs-panel-2: #192845;
+  --gs-input: #0c162c;
+  --gs-line: #21304c;
+  --gs-line-2: #283958;
+  --gs-line-3: #3a5073;
+  --gs-text: #f2f6ff;
+  --gs-text-2: #cedbf1;
+  --gs-muted: #a0b2cf;
+  --gs-dim: #849abc;
+  --gs-accent: #51efd3;
+  --gs-accent-ink: #0d322b;
+  --gs-accent-soft: #11383e;
+  --gs-accent-text: #81fae7;
+  --gs-amber: #efb675;
+  --gs-amber-soft: #30271c;
+  --gs-red: #e0857a;
+  --gs-blue: #5fa8d8;
+  /* Ek tonlar: sık kullanılan kenarlık / harita üstü kutu renkleri */
+  --gs-accent-2: #4fb79a;
+  --gs-accent-line: #297f83;
+  --gs-accent-strong: #4fd1a8;
+  --gs-overlay: #0a142b;
+  --gs-overlay-line: #395172;
+  /* Veri renkleri (harita katmanları app/palette.js ile aynı): iyi / dikkat / kötü, kapatma, akış artışı / azalışı */
+  --gs-good: #5cc88c;
+  --gs-warn: #f0aa46;
+  --gs-bad: #e2483c;
+  --gs-closure: #beff00;
+  --gs-new-road: #9646f0;
+  --gs-flow-up: #f45442;
+  --gs-flow-down: #4c92f5;
+  --gs-mono: Consolas, 'Cascadia Mono', monospace;
+}

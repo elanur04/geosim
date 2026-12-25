@@ -61,3 +61,38 @@ export function shortestRoute(graph, source, target, cost = null) {
   edges.reverse();
   return { edges, time: dist[target] };
 }
+
+// Dönüş kurallarına uyan rota (kenar tabanlı Dijkstra): durum "son kullanılan kenar"dır, böylece kavşakta hangi
+// yoldan gelindiğine göre izinli hareketler (turnRules.js) uygulanır. rules.penalty(a, b): 0, ek saniye ya da
+// Infinity (yasak). fromEdge verilirse araç bu kenarın sonundadır; ilk hareket de kurala uymalıdır.
+// Dönüş: { edges, time } (time ek cezaları içermez: serbest akış / verilen maliyet toplamı) ya da null.
+export function shortestRouteByTurns(graph, source, target, rules, { cost = null, fromEdge = null } = {}) {
+  if (source === target) return { edges: [], time: 0 };
+  const m = graph.edges.length, w = cost ?? ((ei) => graph.edges[ei].freeFlowTime);
+  const dist = new Float64Array(m).fill(Infinity), base = new Float64Array(m), prev = new Int32Array(m).fill(-1);
+  const heap = new MinHeap();
+  for (const ei of graph.out[source]) {
+    const p = fromEdge == null ? 0 : rules.penalty(fromEdge, ei);
+    if (!Number.isFinite(p)) continue;
+    const c = w(ei);
+    if (p + c < dist[ei]) { dist[ei] = p + c; base[ei] = c; heap.push(dist[ei], ei); }
+  }
+  let found = -1;
+  while (heap.size) {
+    const [d, e] = heap.pop();
+    if (d > dist[e]) continue;
+    const at = graph.edges[e].to;
+    if (at === target) { found = e; break; }
+    for (const ei of graph.out[at]) {
+      const p = rules.penalty(e, ei);
+      if (!Number.isFinite(p)) continue;
+      const c = w(ei), nd = d + p + c;
+      if (nd < dist[ei]) { dist[ei] = nd; base[ei] = base[e] + c; prev[ei] = e; heap.push(nd, ei); }
+    }
+  }
+  if (found < 0) return null;
+  const edges = [];
+  for (let e = found; e >= 0; e = prev[e]) edges.push(e);
+  edges.reverse();
+  return { edges, time: base[found] };
+}

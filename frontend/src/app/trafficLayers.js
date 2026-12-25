@@ -6,6 +6,10 @@ import { COORDINATE_SYSTEM } from '@deck.gl/core';
 import { LANE_WIDTH_M, roadWidth } from './laneGeometry.js';
 import { roadLevel } from '../simulation/roadGraph.js';
 import { PALETTE } from './palette.js';
+import { CarLayer, CAR_MATERIAL } from './meshLayers.js';
+import { CAR_STYLES, carLook, carMesh } from './carMesh.js';
+import { litColor } from './daylight.js';
+import { laneMarkings } from './roadMarkings.js';
 
 // 3B görünümde bina yüksekliği (m) ve bilinip bilinmediği. Bilinen: OSM height / kat sayısı, Mapbox yüksekliği, elle
 // girilen kat. Tahmin (YZ binası, alan formülü, varsayılan): gerçek değer bilinmiyor; 3 kat (9,6 m) çizilir.
@@ -55,67 +59,65 @@ function box(cx, cy, cos, sin, front, back, half) {
   return [corner(front, half), corner(front, -half), corner(-back, -half), corner(-back, half)];
 }
 
-// 3B görünümde araç gövdesi yüksekliği (m); cam ve lambalar gövdenin üstüne oturur
-const bodyHeight = scale => 1.5 * Math.min(scale, 2);
-
 const BLINK_ON = () => Math.floor(Date.now() / 330) % 2 === 0;
 
-function vehicleShapes(vehicles, scale, solid = false) {
+// Araç gövdeleri (carMesh.js) bir kez üretilir, kimlik başına boya ve biçim sabittir
+const meshes = new Map(), looks = new Map();
+const meshOf = style => { if (!meshes.has(style)) meshes.set(style, carMesh(style)); return meshes.get(style); };
+const lookOf = id => { if (looks.size > 20000) looks.clear(); if (!looks.has(id)) looks.set(id, carLook(id)); return looks.get(id); };
+
+// Araç başına çizim verisi. colorMode: 'real' (boya rengi) | 'speed' (hız rengi)
+function vehicleItems(vehicles, scale, { colorMode = 'speed', night = 0, blinkOn = BLINK_ON() } = {}) {
   const { count, data } = vehicles;
   // Boy büyütmesi sınırlı: kuyrukta araçlar 4,5 m + 2 m aralıkla durur; boy bunu aşarsa çizimde üst üste biner.
   // Genişlik ve şerit kaydırması uzak görünümde okunabilirlik için daha fazla büyüyebilir.
-  const L = 4.4 * Math.min(scale, 1.3), W = bodyWidth(scale), lane = laneOffset(scale), spread = laneSpread(scale);
-  const ids = vehicles.ids, offsets = vehicles.offsets;
-  const bodies = new Array(count), glass = new Array(count), lights = [];
-  const top = solid ? bodyHeight(scale) + 0.02 : 0;
-  const lift = (poly, z) => (z ? poly.map(([px, py]) => [px, py, z]) : poly);
+  const sx = Math.min(scale, 1.3), L = 4.4 * sx, lane = laneOffset(scale), spread = laneSpread(scale);
+  const size = [sx, Math.min(scale, 2), Math.min(scale, 1.6)];
+  const { ids, offsets, alpha: alphas } = vehicles; // alpha: belirme / solma (vehicleMotion)
+  const items = new Array(count);
   for (let i = 0; i < count; i++) {
-    const h = data[i * 4 + 2], v = data[i * 4 + 3];
-    const cos = Math.cos(h), sin = Math.sin(h);
+    const h = data[i * 4 + 2], v = data[i * 4 + 3], cos = Math.cos(h), sin = Math.sin(h);
     // Gelen nokta ön tampondur (yol orta çizgisinde); gövde merkezi yarım boy geride. Yanal kayma motorun verdiği
     // şerit konumudur (tek yönlüde ortalı, çift yönlüde sağ yarı); eski karelerde sabit sağ kaydırma
-    const side = offsets ? offsets[i] * spread : lane;
-    const x = data[i * 4] - cos * L / 2 + sin * side, y = data[i * 4 + 1] - sin * L / 2 - cos * side;
-    const rgb = speedRgb(v);
-    const level = vehicles.vehicleLevels?.[i] ?? 0;
-    bodies[i] = { level, polygon: box(x, y, cos, sin, L / 2, L / 2, W / 2), color: rgb, v, vid: ids?.[i] ?? null, x, y };
-    // Ön cam: gövdenin önüne yakın koyu şerit
-    glass[i] = { level, polygon: lift(box(x + cos * L * 0.12, y + sin * L * 0.12, cos, sin, L * 0.16, L * 0.06, W * 0.4), top) };
-    // Farlar (önde açık sarı) ve stop lambaları (durunca parlak kırmızı)
-    const braking = v < 0.5, blink = vehicles.blinkers?.[i] ?? 0;
-    // Dönüş sinyali: sol (+1) / sağ (-1) taraftaki ön ve arka lambalar saniyede ~1,5 kez yanıp söner
-    if (blink && BLINK_ON()) {
-      const sd = blink === 1 ? 1 : -1, sx = -sin * sd * W * 0.42, sy = cos * sd * W * 0.42;
-      for (const end of [0.5, -0.5]) lights.push({ level, polygon: lift(box(x + cos * L * end + sx, y + sin * L * end + sy, cos, sin, L * 0.07, L * 0.07, W * 0.16), top), color: [255, 170, 20, 255] });
-    }
-    for (const side of [-1, 1]) {
-      const sx = -sin * side * W * 0.3, sy = cos * side * W * 0.3;
-      lights.push({ level, polygon: lift(box(x + cos * L * 0.46 + sx, y + sin * L * 0.46 + sy, cos, sin, L * 0.04, L * 0.04, W * 0.12), top), color: [255, 244, 196, 230] });
-      lights.push({ level, polygon: lift(box(x - cos * L * 0.46 + sx, y - sin * L * 0.46 + sy, cos, sin, L * 0.04, L * 0.04, W * 0.13), top),
-        color: braking ? [255, 60, 50, 255] : [150, 40, 36, 220] });
-    }
+    const side = offsets ? offsets[i] * spread : lane, vid = ids?.[i] ?? null, look = lookOf(vid ?? i);
+    const rgb = colorMode === 'real' ? look.paint : speedRgb(v), blink = vehicles.blinkers?.[i] ?? 0;
+    const activeBlink = blinkOn ? blink : 0;
+    items[i] = { level: vehicles.vehicleLevels?.[i] ?? 0, style: look.style, v, vid, size, cos, sin, blink: activeBlink,
+      x: data[i * 4] - cos * L / 2 + sin * side, y: data[i * 4 + 1] - sin * L / 2 - cos * side, yaw: h * 180 / Math.PI,
+      color: [rgb[0], rgb[1], rgb[2], Math.round(255 * (alphas ? alphas[i] : 1))], flags: [v < 0.5 ? 1 : 0, activeBlink, night, 0] };
   }
-  return { bodies, glass, lights };
+  return items;
 }
 
 // Yol katmanları: kenar (bordür), asfalt, orta çizgi. Genişlikler metre, küçük ölçekte piksel alt sınırıyla.
 // Köprü (katman > 0): altındaki yola düşen gölge ve açık renkli korkuluk; üst yol alttakinden ayrılır.
 export function roadLevels(roads) { return [...new Set(roads.map(d => roadLevel(d.properties)))].sort((a, b) => a - b); }
 
-// bright: 3B görünüm — binaların arasında kaybolmasın diye açık asfalt ve parlak kenar, piksel alt sınırı geniş
-export function roadLayers(allRoads, id = 'traffic', level = null, bright = false) {
+// light verilirse (3B): gerçekçi asfalt, bordür, kaldırım ve şerit çizgileri; renkler günün saatine göre koyulaşır
+export function roadLayers(allRoads, id = 'traffic', level = null, bright = false, light = null) {
   const roads = level == null ? allRoads : allRoads.filter(d => roadLevel(d.properties) === level);
   const raised = level > 0, sunk = level < 0;
+  const flat = { data: roads, getPath: d => d.geometry.coordinates, widthUnits: 'meters', jointRounded: true, pickable: false, shadowEnabled: false };
+  if (bright && light) {
+    const c = rgb => litColor(rgb, light), key = [light.hour];
+    const line = (name, color, extra, min, caps = true) => new PathLayer({ ...flat, id: `${id}-${name}`, getColor: c(color), getWidth: d => roadWidth(d.properties) + extra,
+      widthMinPixels: min, capRounded: caps, updateTriggers: { getColor: key } });
+    const marks = laneMarkings(roads);
+    return [
+      ...(raised ? [line('road-shadow', [2, 6, 9, 150], 6, 9, false)] : []),
+      ...(!raised && !sunk ? [line('sidewalk', [158, 154, 146], 4.6, 7)] : []),
+      line('road-edge', raised ? [186, 190, 192] : [196, 194, 188], 0.7, 5, !raised),
+      line('road-asphalt', raised ? [84, 87, 90] : sunk ? [46, 48, 50] : [70, 73, 76], 0, 4),
+      new PathLayer({ ...flat, id: `${id}-road-marks`, data: marks, getPath: d => d.path, getColor: c([236, 236, 230, 215]), getWidth: 0.14, widthMinPixels: 0.5, widthMaxPixels: 3,
+        capRounded: false, updateTriggers: { getColor: key } }),
+    ];
+  }
   return [
-    ...(raised ? [new PathLayer({ id: `${id}-road-shadow`, data: roads, getPath: d => d.geometry.coordinates, getWidth: d => roadWidth(d.properties) + 6,
-      widthUnits: 'meters', widthMinPixels: 9, getColor: [2, 6, 9, 150], capRounded: false, jointRounded: true, pickable: false })] : []),
-    new PathLayer({ id: `${id}-road-edge`, data: roads, getPath: d => d.geometry.coordinates, getWidth: d => roadWidth(d.properties) + 1.6,
-      widthUnits: 'meters', widthMinPixels: bright ? 7 : 5, getColor: raised || bright ? [176, 204, 210, 255] : [74, 98, 106, 255], capRounded: !raised, jointRounded: true }),
-    new PathLayer({ id: `${id}-road-asphalt`, data: roads, getPath: d => d.geometry.coordinates, getWidth: d => roadWidth(d.properties),
-      widthUnits: 'meters', widthMinPixels: bright ? 4.5 : 3.5, getColor: raised ? [58, 72, 79, 255] : sunk ? [26, 35, 40, 255] : bright ? [72, 88, 96, 255] : [40, 52, 58, 255], capRounded: true, jointRounded: true }),
+    ...(raised ? [new PathLayer({ ...flat, id: `${id}-road-shadow`, getWidth: d => roadWidth(d.properties) + 6, widthMinPixels: 9, getColor: [2, 6, 9, 150], capRounded: false })] : []),
+    new PathLayer({ ...flat, id: `${id}-road-edge`, getWidth: d => roadWidth(d.properties) + 1.6, widthMinPixels: 5, getColor: raised ? [176, 204, 210, 255] : [74, 98, 106, 255], capRounded: !raised }),
+    new PathLayer({ ...flat, id: `${id}-road-asphalt`, getWidth: d => roadWidth(d.properties), widthMinPixels: 3.5, getColor: raised ? [58, 72, 79, 255] : sunk ? [26, 35, 40, 255] : [40, 52, 58, 255], capRounded: true }),
     // Çift yönlü yollarda orta çizgi; tek yönlülerde çizilmez
-    new PathLayer({ id: `${id}-road-centre`, data: roads.filter(d => !isOneWay(d.properties)), getPath: d => d.geometry.coordinates,
-      getWidth: 0.25, widthUnits: 'meters', widthMinPixels: 0.6, widthMaxPixels: 1.6, getColor: [214, 196, 128, 170] }),
+    new PathLayer({ ...flat, id: `${id}-road-centre`, data: roads.filter(d => !isOneWay(d.properties)), getWidth: 0.25, widthMinPixels: 0.6, widthMaxPixels: 1.6, getColor: [214, 196, 128, 170] }),
   ];
 }
 
@@ -191,21 +193,22 @@ export function congestionLayer(prepared, frame, zoom, level = null) {
     // Araç gövdelerini örtmeyecek incelikte yoğunluk şeridi
     getColor: d => d.color, getWidth: d => 1.8 * (prepared.lanes?.[d.i] ?? 1) * Math.min(1.6, vehicleScale(zoom)), widthUnits: 'meters', widthMinPixels: 2,
     // Düz uç: yuvarlak uç bandı dur çizgisinin ötesine ve araçların altına şişirip kırmızı/turuncu leke gibi gösteriyordu
-    capRounded: false, jointRounded: true, updateTriggers: { getPath: [spread, frame.t], getColor: frame.t }, pickable: false,
+    capRounded: false, jointRounded: true, updateTriggers: { getPath: [spread, frame.t], getColor: frame.t }, pickable: false, shadowEnabled: false,
   })];
 }
 
 // levels verilirse her katman için ayrı grup döner (Map: katman → deck katmanları); yoksa tek dizi.
-// opts.solid: 3B gövde; opts.trails: araç kimliği → son noktalar (vehicleMotion.updateTrails)
+// opts.trails: araç kimliği → son noktalar (vehicleMotion.updateTrails); colorMode, night: vehicleItems
 export function vehicleLayers(vehicles, zoom, pickable = true, followId = null, levels = null, opts = {}) {
   if (!vehicles?.count) return levels ? new Map() : [];
-  const scale = vehicleScale(zoom), solid = !!opts.solid;
-  const shapes = vehicleShapes(vehicles, scale, solid);
+  const scale = vehicleScale(zoom), items = vehicleItems(vehicles, scale, opts);
   const trails = opts.trails ? trailSegments(vehicles, opts.trails, scale) : [];
-  const group = (s, suffix) => [...trailLayer(vehicles, s.trails, scale, suffix), ...vehicleGroup(vehicles, s, pickable, followId, suffix, solid, scale)];
-  if (!levels) return group({ ...shapes, trails }, '');
+  // Gerçek araç renginde iz daha soluktur: aracı öne çıkarır
+  if (opts.colorMode === 'real') for (const t of trails) t.color[3] = Math.round(t.color[3] * 0.5);
+  const group = (cars, tr, suffix) => [...trailLayer(vehicles, tr, scale, suffix), ...carLayers(vehicles, cars, pickable, followId, suffix)];
+  if (!levels) return group(items, trails, '');
   const on = (list, l) => list.filter(d => d.level === l);
-  return new Map(levels.map(l => [l, group({ bodies: on(shapes.bodies, l), glass: on(shapes.glass, l), lights: on(shapes.lights, l), trails: on(trails, l) }, `-${l}`)]));
+  return new Map(levels.map(l => [l, group(on(items, l), on(trails, l), `-${l}`)]));
 }
 
 // İz: aracın geçtiği son noktalar, kendi şeridinde; kuyruğa doğru solan, o anki hız renginde kısa parçalar.
@@ -239,27 +242,36 @@ function trailLayer(vehicles, segments, scale, suffix) {
   if (!segments?.length) return [];
   return [new PathLayer({ id: `veh-trail${suffix}`, data: segments, coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS,
     coordinateOrigin: [vehicles.origin.lon0, vehicles.origin.lat0, 0], getPath: d => d.path, getColor: d => d.color,
-    getWidth: bodyWidth(scale) * 0.55, widthUnits: 'meters', widthMinPixels: 1.5, capRounded: true, pickable: false,
+    getWidth: bodyWidth(scale) * 0.55, widthUnits: 'meters', widthMinPixels: 1.5, capRounded: true, pickable: false, shadowEnabled: false,
     updateTriggers: { getColor: vehicles.t } })];
 }
 
-function vehicleGroup(vehicles, { bodies, glass, lights }, pickable, followId, suffix, solid = false, scale = 1) {
-  const followed = followId == null ? null : bodies.find(b => b.vid === followId);
-  const common = { coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS, coordinateOrigin: [vehicles.origin.lon0, vehicles.origin.lat0, 0],
-    getPolygon: d => d.polygon, stroked: false, updateTriggers: { getFillColor: vehicles.t } };
+function carLayers(vehicles, cars, pickable, followId, suffix) {
+  const common = { coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS, coordinateOrigin: [vehicles.origin.lon0, vehicles.origin.lat0, 0] };
+  const followed = followId == null ? null : cars.find(c => c.vid === followId);
+  // Aktif dönüş sinyali olan araçların ön ve arka köşelerinde parlayan amber ışık (2B ve 3B'de her açıdan görünür)
+  const blinkLamps = [];
+  for (const c of cars) {
+    if (!c.blink) continue;
+    const lat = (c.blink === 1 ? 1 : -1) * 0.9 * c.size[1], a = c.color[3];
+    for (const [along, z] of [[2.05 * c.size[0], 0.78 * c.size[2]], [-2.08 * c.size[0], 0.9 * c.size[2]]]) {
+      blinkLamps.push({ pos: [c.x + c.cos * along - c.sin * lat, c.y + c.sin * along + c.cos * lat, z], r: c.size[0], alpha: a, side: c.blink });
+    }
+  }
   return [
-    // Gölge: gövdenin hafif kaydırılmış koyu kopyası, araçları asfalttan ayırır
-    new PolygonLayer({ ...common, id: `veh-shadow${suffix}`, data: bodies, getFillColor: [0, 0, 0, solid ? 120 : 90],
-      getPolygon: d => d.polygon.map(([x, y]) => [x + (solid ? 0.8 : 0.35), y - (solid ? 0.8 : 0.35)]) }),
-    new PolygonLayer({ ...common, id: `veh-body${suffix}`, data: bodies, getFillColor: d => d.color, stroked: !solid,
-      extruded: solid, getElevation: bodyHeight(scale),
-      getLineColor: [12, 22, 27, 255], lineWidthUnits: 'pixels', getLineWidth: 1, pickable,
-      autoHighlight: pickable, highlightColor: [255, 255, 255, 120] }),
-    new PolygonLayer({ ...common, id: `veh-glass${suffix}`, data: glass, getFillColor: [22, 36, 44, 215] }),
-    new PolygonLayer({ ...common, id: `veh-lights${suffix}`, data: lights, getFillColor: d => d.color }),
-    ...(followed ? [new ScatterplotLayer({ id: `veh-follow${suffix}`, data: [followed], coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS,
-      coordinateOrigin: common.coordinateOrigin, getPosition: d => [d.x, d.y], getRadius: 16, radiusUnits: 'pixels',
-      filled: false, stroked: true, getLineColor: [255, 255, 255, 240], lineWidthUnits: 'pixels', getLineWidth: 2.5 })] : []),
+    ...(followed ? [new ScatterplotLayer({ ...common, id: `veh-follow${suffix}`, data: [followed], getPosition: d => [d.x, d.y, 0.1], getRadius: 4.2 * followed.size[0], radiusUnits: 'meters', radiusMinPixels: 13,
+      filled: true, getFillColor: [255, 255, 255, 45], stroked: true, getLineColor: [255, 255, 255, 240], lineWidthUnits: 'pixels', getLineWidth: 2.5, shadowEnabled: false })] : []),
+    ...CAR_STYLES.map(style => new CarLayer({ ...common, id: `veh-${style}${suffix}`, data: cars.filter(c => c.style === style), mesh: meshOf(style), material: CAR_MATERIAL,
+      getPosition: d => [d.x, d.y, 0], getOrientation: d => [0, d.yaw, 0], getScale: d => d.size, getColor: d => d.color, getFlags: d => d.flags,
+      pickable, autoHighlight: pickable, highlightColor: [255, 255, 255, 90] })),
+    ...(blinkLamps.length ? [
+      new ScatterplotLayer({ ...common, id: `veh-blink-glow${suffix}`, data: blinkLamps, billboard: true,
+        getPosition: d => d.pos, getRadius: d => 0.65 * d.r, radiusUnits: 'meters', radiusMinPixels: 5,
+        getFillColor: d => [255, 175, 15, Math.round(d.alpha * 0.45)], pickable: false, shadowEnabled: false }),
+      new ScatterplotLayer({ ...common, id: `veh-blink-lamp${suffix}`, data: blinkLamps, billboard: true,
+        getPosition: d => d.pos, getRadius: d => 0.26 * d.r, radiusUnits: 'meters', radiusMinPixels: 2.5,
+        getFillColor: d => [255, 200, 35, d.alpha], pickable: false, shadowEnabled: false }),
+    ] : []),
   ];
 }
 
@@ -287,7 +299,7 @@ function signalLayers3d(network, frame, data, sc, suffix, selected) {
       filled: true, stroked: false, getFillColor: [18, 22, 28, 255], material: { ambient: 0.5, diffuse: 0.7, shininess: 20 },
       pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 90] }),
     new ScatterplotLayer({ ...common, id: `signal-glow${suffix}`, data: active, billboard: true, getPosition: d => d.pos, getRadius: 0.95 * k, radiusUnits: 'meters',
-      radiusMinPixels: 11, getFillColor: d => [...SIGNAL_COLORS[d.lamp], 70], pickable: false,
+      radiusMinPixels: 11, getFillColor: d => [...SIGNAL_COLORS[d.lamp], 70], pickable: false, shadowEnabled: false,
       updateTriggers: { getFillColor: frame.t, getPosition: frame.t } }),
     new ScatterplotLayer({ ...common, id: `signal-lamp${suffix}`, data: lamps, billboard: true, getPosition: d => d.pos,
       getRadius: d => (d.active ? 0.34 * k : 0.22 * k), radiusUnits: 'meters', radiusMinPixels: 4,
@@ -406,7 +418,7 @@ export function stopLineLayers(network, zoom, level = null) {
       id: `stop-lines-yield${suffix}`, data: yieldData, coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS,
       coordinateOrigin: [network.origin.lon0, network.origin.lat0, 0],
       getPath: d => d.path, getColor: [185, 202, 212, 95], getWidth: 0.25, widthUnits: 'meters', widthMinPixels: 1,
-      capRounded: false, pickable: false,
+      capRounded: false, pickable: false, shadowEnabled: false,
     }));
   }
   if (sigData.length) {
@@ -414,7 +426,7 @@ export function stopLineLayers(network, zoom, level = null) {
       id: `stop-lines${suffix}`, data: sigData, coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS,
       coordinateOrigin: [network.origin.lon0, network.origin.lat0, 0],
       getPath: d => d.path, getColor: [242, 248, 252, 235], getWidth: 0.55, widthUnits: 'meters', widthMinPixels: 2,
-      capRounded: false, pickable: false,
+      capRounded: false, pickable: false, shadowEnabled: false,
     }));
   }
   return out;
@@ -448,7 +460,7 @@ export function laneArrowLayers(network, zoom, level = null) {
     id: `lane-arrows${suffix}`, data: paths, coordinateSystem: COORDINATE_SYSTEM.METER_OFFSETS,
     coordinateOrigin: [network.origin.lon0, network.origin.lat0, 0],
     getPath: d => d, getColor: [224, 236, 242, 135], getWidth: 0.22, widthUnits: 'meters', widthMinPixels: 1,
-    capRounded: true, jointRounded: true, pickable: false,
+    capRounded: true, jointRounded: true, pickable: false, shadowEnabled: false,
   })];
 }
 

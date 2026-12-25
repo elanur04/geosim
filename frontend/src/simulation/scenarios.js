@@ -1,5 +1,8 @@
 // Senaryo üretimi (S0 mevcut ağ, S1 yol kapatma, S2 yeni bağlantı) ve toplu deney çalıştırma.
 //
+// S3 · birlikte: kullanıcının bütün kapatmaları ve bütün yeni yolları aynı ağda. Yalnız arayüzde, ikisi de seçilince
+// kurulur; 90 koşuluk ana deneye girmez.
+//
 // S1 ve S2 için seçim kuralları deterministiktir (sabit tohum) ve yalnız S0 ağına bakar; ilk üç aday döner,
 // kullanıcı bunlardan birini seçebilir (rank). Elle seçim için closeEdges / addConnector doğrudan kullanılabilir.
 //
@@ -308,7 +311,7 @@ export function proposeConnector(graph, weights, { buildings = null, rank = 0, r
 
 // Haritada tıklanan noktadaki sokak parçası (iki kavşak arası, iki yönüyle). wayId: tıklanan yolun kimliği,
 // lonLat: tıklanan nokta (aynı yolun en yakın kenarı bulunur). Ağı bölüyorsa disconnects: true döner.
-export function blockClosureAt(graph, wayId, lonLat) {
+export function blockClosureAt(graph, wayId, lonLat, { check = true } = {}) {
   const proj = makeProjection(graph.origin.lon0, graph.origin.lat0);
   const [px, py] = lonLat ? proj.toXY(lonLat[0], lonLat[1]) : [0, 0];
   const segDist = (e) => {
@@ -326,7 +329,7 @@ export function blockClosureAt(graph, wayId, lonLat) {
   const block = streetBlocks(graph).find((b) => b.edges.includes(hit.index));
   if (!block) return null;
   const set = new Set(block.edges);
-  const disconnects = !reachabilityPreserved(graph, closeEdges(graph, (e) => set.has(e.index)));
+  const disconnects = check && !reachabilityPreserved(graph, closeEdges(graph, (e) => set.has(e.index)));
   return { ...closureInfo(graph, block, 0, 0, null), routeShare: null, manual: true, disconnects };
 }
 
@@ -338,29 +341,102 @@ function manualClosure(graph, wayId) {
     highway: graph.edges[idx[0]]?.highway ?? null, lengthM: null, manual: true, disconnects: !reachabilityPreserved(graph, reduced), paths: edgePaths(graph, idx) };
 }
 
-// closeAt: { wayId, lonLat } haritada tıklanan sokak parçası; ağı bölüyorsa S1 kurulmaz (allowDisconnect hariç)
-// auto: false iken öneri üretilmez; S1 yalnız closeAt / closeWayId, S2 yalnız connector ({ fromLonLat, toLonLat }) ile kurulur
-export function buildScenarios(graph, weights, { closeWayId, closeAt, connector, externalShare, allowDisconnect = false, closureRank = 0, connectorRank = 0, buildings = null, auto = true } = {}) {
+export const asList = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
+
+// Kullanıcının kapattığı sokaklar sırayla uygulanır. blocks: sokak parçalarının okunduğu S0 ağı; work: kapatmanın
+// yapılacağı ağ (S0 ya da yeni yollar eklenmiş ağ). Öncekilerle birlikte ağı bölen, bulunamayan ya da ikinci kez
+// seçilen sokak atlanır ve nedeniyle rejected'a yazılır. index: girdi listesindeki sıra.
+function applyClosures(blocks, work, inputs, allowDisconnect) {
+  const ids = new Set(), items = [], rejected = [];
+  let graph = work;
+  inputs.forEach((c, index) => {
+    const info = blockClosureAt(blocks, c.wayId, c.lonLat, { check: false });
+    if (!info) { rejected.push({ index, notFound: true }); return; }
+    const about = { index, name: info.name, highway: info.highway, lengthM: info.lengthM };
+    if (items.some((x) => x.id === info.id)) { rejected.push({ ...about, duplicate: true }); return; }
+    const all = new Set([...ids, ...info.edgeIds]);
+    // Yeni yolun böldüğü sokakta iki yarı da kapanır (splitOf: S0'daki kenar)
+    const next = closeEdges(work, (e) => all.has(e.splitOf?.id ?? e.id)), disconnects = !reachabilityPreserved(graph, next);
+    if (disconnects && !allowDisconnect) { rejected.push({ ...about, disconnects: true }); return; }
+    info.edgeIds.forEach((id) => ids.add(id));
+    items.push({ ...info, disconnects, index }); graph = next;
+  });
+  return { graph, items, rejected };
+}
+
+export const connectorId = (index) => (index ? `connector-${index + 1}` : 'connector');
+
+// Yeni yollar sırayla eklenir; sonraki yol öncekine de bağlanabilir. Kurulamayan yol nedeniyle rejected'a yazılır.
+function applyConnectors(base, inputs, buildings) {
+  const items = [], rejected = [];
+  let graph = base;
+  inputs.forEach((c, index) => {
+    const link = checkConnector(graph, c.fromLonLat, c.toLonLat, { buildings, via: c.via ?? [] });
+    const next = link.problem ? null : attachConnector(graph, link, connectorId(index));
+    if (next) { graph = next; items.push({ ...link, index }); }
+    else rejected.push({ index, problem: link.problem ?? 'invalid', euclidM: link.euclidM ?? null });
+  });
+  return { graph, items, rejected };
+}
+
+function attachConnector(graph, link, id = 'connector') {
+  try {
+    // Sokağın ortasına bağlanan uçta önce sokak bölünür (yeni kavşak); kavşağa bağlanan uç eskisi gibi en yakın düğüm
+    let g = graph, fromNode = null, toNode = null;
+    if (link.fromSplit) ({ graph: g, node: fromNode } = splitLinkAt(g, link.fromSplit.edge, link.fromSplit.along));
+    if (link.toSplit) ({ graph: g, node: toNode } = splitLinkAt(g, link.toSplit.edge, link.toSplit.along));
+    return addConnector(g, link.fromLonLat, link.toLonLat, { via: link.via ?? [], fromNode, toNode, id });
+  } catch { return null; /* uygun bağlantı kurulamadı */ }
+}
+
+// Birden çok değişikliğin özeti: tek değişiklikte onun kendisi, çoksa toplamı. items: tek tek değişiklikler.
+const sum = (items, k) => items.reduce((a, x) => a + (x[k] ?? 0), 0);
+function mergeClosures(items) {
+  if (items.length === 1) return { ...items[0], items };
+  const uniq = (list) => [...new Set(list)];
+  return { id: items.map((c) => c.id).join('+'), edgeIds: items.flatMap((c) => c.edgeIds), wayIds: uniq(items.flatMap((c) => c.wayIds)),
+    name: uniq(items.map((c) => c.name).filter(Boolean)).join(', ') || null, highway: uniq(items.map((c) => c.highway)).join(', '),
+    lengthM: sum(items, 'lengthM'), routeShare: null, rank: null, manual: true, disconnects: items.some((c) => c.disconnects), paths: items.flatMap((c) => c.paths), items };
+}
+const mergeConnectors = (items) => (items.length === 1 ? { ...items[0], items }
+  : { ...items[0], lengthM: sum(items, 'lengthM'), euclidM: sum(items, 'euclidM'), networkM: null, detour: null, items });
+
+// closeAt: { wayId, lonLat } ya da bunların listesi (haritada tıklanan sokak parçaları); ağı bölen kapatma uygulanmaz
+// (allowDisconnect hariç). connector: { fromLonLat, toLonLat, via } ya da listesi. İkisi de varsa S3 (birlikte) kurulur.
+// auto: false iken öneri üretilmez; S1 yalnız closeAt / closeWayId, S2 yalnız connector ile kurulur
+// onRejected: uygulanamayan seçimler ({ closures, connectors }). Tek başına ağı bölen ama yeni yolla birlikte
+// bölmeyen kapatma onlyWithLinks: true ile bildirilir (S1'de yok, S3'te var).
+export function buildScenarios(graph, weights, { closeWayId, closeAt, connector, externalShare, allowDisconnect = false, closureRank = 0, connectorRank = 0, buildings = null, auto = true, onRejected = null } = {}) {
   // demandGraph: talep her senaryoda S0 ağına göre üretilir (ortak yolculuk kümesi)
   const scenarios = { S0: { graph, demandGraph: graph, description: 'Mevcut ağ' } };
-  const closure = closeAt ? blockClosureAt(graph, closeAt.wayId, closeAt.lonLat)
-    : closeWayId ? manualClosure(graph, closeWayId) : auto ? proposeClosure(graph, weights, { externalShare, allowDisconnect, rank: closureRank }) : null;
-  if (closure && (allowDisconnect || !closure.disconnects || closeWayId)) {
-    const ids = new Set(closure.edgeIds);
-    scenarios.S1 = { graph: closeEdges(graph, (e) => ids.has(e.id)), demandGraph: graph, description: `Yol kapatma (${closure.name ?? closure.id})`, closure };
-  }
-  const checked = connector ? checkConnector(graph, connector.fromLonLat, connector.toLonLat, { buildings, via: connector.via ?? [] }) : null;
-  const link = connector ? (checked.problem ? null : checked) : auto ? proposeConnector(graph, weights, { buildings, rank: connectorRank }) : null;
-  if (link) {
-    try {
-      // Sokağın ortasına bağlanan uçta önce sokak bölünür (yeni kavşak); kavşağa bağlanan uç eskisi gibi en yakın düğüm
-      let g = graph, fromNode = null, toNode = null;
-      if (link.fromSplit) ({ graph: g, node: fromNode } = splitLinkAt(g, link.fromSplit.edge, link.fromSplit.along));
-      if (link.toSplit) ({ graph: g, node: toNode } = splitLinkAt(g, link.toSplit.edge, link.toSplit.along));
-      scenarios.S2 = { graph: addConnector(g, link.fromLonLat, link.toLonLat, { via: link.via ?? [], fromNode, toNode }), demandGraph: graph, description: 'Yeni bağlantı yolu', connector: link };
+  const closeList = asList(closeAt), linkList = asList(connector);
+  const closed = closeList.length ? applyClosures(graph, graph, closeList, allowDisconnect) : { items: [], rejected: [] };
+  if (closed.items.length) {
+    const closure = mergeClosures(closed.items);
+    scenarios.S1 = { graph: closed.graph, demandGraph: graph, description: `Yol kapatma (${closure.name ?? closure.id})`, closure };
+  } else if (!closeList.length) {
+    const closure = closeWayId ? manualClosure(graph, closeWayId) : auto ? proposeClosure(graph, weights, { externalShare, allowDisconnect, rank: closureRank }) : null;
+    if (closure && (allowDisconnect || !closure.disconnects || closeWayId)) {
+      const ids = new Set(closure.edgeIds);
+      scenarios.S1 = { graph: closeEdges(graph, (e) => ids.has(e.id)), demandGraph: graph, description: `Yol kapatma (${closure.name ?? closure.id})`, closure };
     }
-    catch { /* uygun bağlantı bulunamadı */ }
   }
+  const linked = linkList.length ? applyConnectors(graph, linkList, buildings) : { items: [], rejected: [] };
+  if (linked.items.length) scenarios.S2 = { graph: linked.graph, demandGraph: graph, description: 'Yeni bağlantı yolu', connector: mergeConnectors(linked.items) };
+  else if (!linkList.length && auto) {
+    const link = proposeConnector(graph, weights, { buildings, rank: connectorRank }), g = link && attachConnector(graph, link);
+    if (g) scenarios.S2 = { graph: g, demandGraph: graph, description: 'Yeni bağlantı yolu', connector: link };
+  }
+  let rejected = closed.rejected;
+  if (closeList.length && linked.items.length) {
+    const both = applyClosures(graph, linked.graph, closeList, allowDisconnect);
+    if (both.items.length) {
+      scenarios.S3 = { graph: both.graph, demandGraph: graph, description: 'Yol kapatma ve yeni bağlantı birlikte', closure: mergeClosures(both.items), connector: scenarios.S2.connector };
+      const inBoth = new Set(both.items.map((c) => c.index));
+      rejected = [...both.rejected, ...closed.rejected.filter((r) => inBoth.has(r.index)).map((r) => ({ ...r, onlyWithLinks: true }))];
+    }
+  }
+  onRejected?.({ closures: rejected, connectors: linked.rejected });
   return scenarios;
 }
 
