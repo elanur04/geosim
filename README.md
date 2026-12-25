@@ -92,12 +92,12 @@ paket kurulumları yalnızca ilk çalıştırmada gereklidir. macOS/Linux'ta ort
 
 ## Kullanım
 
-Açılışta **İstanbul / Balat** bölgesi analiz edilir. Sol menüdeki 16 ekran dört gruptadır:
+Açılışta **İstanbul / Balat** bölgesi analiz edilir. Sol menüdeki 17 ekran dört gruptadır:
 
 | Grup | Ekranlar | Ne yapılır |
 |---|---|---|
 | Çalışma alanı | 01–04 | Bölge ve alan seçimi, hibrit bina analizi, harita düzenleme |
-| Simülasyon | 05–09 | Alanı simülasyona aktarma, senaryo tasarımı, trafik simülasyonu, karşılaştırma, deney merkezi |
+| Simülasyon | 05–09, 17 | Alanı simülasyona aktarma, senaryo tasarımı, trafik simülasyonu, karşılaştırma, deney merkezi, kayıtlı deneyler ve etki raporu |
 | Araştırma | 10–13 | Kör referans çizimi, model ve eşik doğrulama, doğruluk analizi, geometri kontrolü |
 | Kayıtlar | 14–16 | Arşiv (internetsiz açma dahil), performans ölçümü, rapor ve dışa aktarma |
 
@@ -116,6 +116,7 @@ backend/                    FastAPI sunucusu
   prediction_pipeline.py    Tespitlerin son işlenmesi (yinelenen maskeleri ayıklama)
   building_models.py        Model sağlayıcıları (Roboflow; isteğe bağlı yerel modeller)
   regions.py                Kayıtlı çalışma alanları (SQLite, sürümlü)
+  experiments.py            Kayıtlı trafik deneyleri (SQLite)
   analysis_archive.py       Analiz girdilerinin arşivlenmesi
   references.py             Referans çizimlerinin sürümlü kaydı
   roboflow_reference.py     Roboflow'da elle denetlenen etiketleri referansa aktarma
@@ -124,7 +125,7 @@ backend/                    FastAPI sunucusu
   verification/             Bartın ve İstanbul deney çıktıları
   test_*.py                 Birim testleri
 frontend/                   React + Vite + deck.gl arayüzü
-  src/screens/              16 ekran
+  src/screens/              17 ekran
   src/app/                  Çalışma alanı durumu, harita, rapor ve ortak bileşenler
   src/components/map/       Referans çizimi ve bölge kaydı bileşenleri
   src/simulation/           Trafik simülasyonu (graf, IDM, rotalama, talep, senaryolar)
