@@ -3,7 +3,8 @@ import { useWorkspace } from '../app/WorkspaceContext';
 import GeoMap, { boundsOfFeatures } from '../app/GeoMap';
 import { Button, Check, Detail, Empty, Field, Note, Panel } from '../app/ui';
 import { CHANGE_KIND, CHANGE_STATE, DENSITY_LABELS, SCENARIO_LABELS, fmt } from '../app/constants';
-import ChangeList from '../app/ChangeList';
+import ChangeList, { LINK_PROBLEMS } from '../app/ChangeList';
+import EditTabs from '../app/EditTabs';
 import SaveExperiment from '../app/SaveExperiment';
 import { addClosure, addLink, closedIndexAt, closuresOf, fullScenario, impactRuns, linksOf, removeClosure, removeLink, scenarioShapes } from '../app/roadChanges';
 import { PALETTE } from '../app/palette';
@@ -14,7 +15,7 @@ import { QUEUE_STEPS_M, QUEUE_TONES } from '../app/palette';
 import { SPILL_SHARE } from '../simulation/impact';
 import { asList } from '../simulation/scenarios';
 import { ImpactCards } from '../app/ImpactPanel';
-import { OVERLAP_SHARE, overlapShare } from '../app/streetTools';
+import { OVERLAP_SHARE, overlapShare, snapEnds } from '../app/streetTools';
 import { PathLayer, ScatterplotLayer } from '@deck.gl/layers';
 const signed = (v, digits = 1) => (Number.isFinite(v) ? `${v >= 0 ? '+' : '−'}${fmt.dec(Math.abs(v), digits)}` : '—');
 
@@ -44,18 +45,18 @@ function FlowLegend({ fresh, level, spill, what }) {
   const flows = fresh.flows?.[level], tones = flowLegend(flows), hidden = visibleFlowChanges(flows).hidden;
   const names = ['Az', 'Orta', 'Çok'];
   return (
-    <div className="gs-flowlegend">
-      <b>Sokaklardaki trafik değişimi ({what} sonrası − önce)</b>
+    <div className="gs-flowlegend small">
+      <b>Trafik değişimi</b>
       <div className="gs-flowramp">
-        <em>Kırmızı · daha çok araç geçiyor</em>
-        {tones.map(t => <span key={`u${t.k}`}><i style={{ background: rgb(FLOW_TONES.up[t.k]) }} />{names[t.k]} · +{fmt.int(t.from)}–{fmt.int(t.to)} araç/sa</span>)}
+        <em>Daha çok araç (saatte)</em>
+        {tones.map(t => <span key={`u${t.k}`}><i style={{ background: rgb(FLOW_TONES.up[t.k]) }} />{names[t.k]} · +{fmt.int(t.from)}–{fmt.int(t.to)}</span>)}
       </div>
       <div className="gs-flowramp">
-        <em>Mavi · daha az araç geçiyor</em>
-        {tones.map(t => <span key={`d${t.k}`}><i style={{ background: rgb(FLOW_TONES.down[t.k]) }} />{names[t.k]} · −{fmt.int(t.from)}–{fmt.int(t.to)} araç/sa</span>)}
+        <em>Daha az araç (saatte)</em>
+        {tones.map(t => <span key={`d${t.k}`}><i style={{ background: rgb(FLOW_TONES.down[t.k]) }} />{names[t.k]} · −{fmt.int(t.from)}–{fmt.int(t.to)}</span>)}
       </div>
-      <small>Neden bu renkler: kırmızı yükü artan, mavi rahatlayan sokağı gösterir; ton koyulaştıkça ve çizgi kalınlaştıkça fark büyür.
-        Yalnız {fresh.seeds ?? 10} tekrarın hepsinde tutarlı olan değişimler çizilir{hidden ? `; ${hidden} sokaktaki rastgele dalgalanma gizlendi` : ''}. {DENSITY_LABELS[level]} yoğunluk.</small>
+      <details><summary>Açıklama</summary><small>Fark: {what} sonrası − önce. Kırmızı yükü artan, mavi rahatlayan sokağı gösterir; ton koyulaştıkça ve çizgi kalınlaştıkça fark büyür.
+        Yalnız {fresh.seeds ?? 10} tekrarın hepsinde tutarlı olan değişimler çizilir{hidden ? `; ${hidden} sokaktaki rastgele dalgalanma gizlendi` : ''}. {DENSITY_LABELS[level]} yoğunluk.</small></details>
     </div>
   );
 }
@@ -99,11 +100,12 @@ export default function Screen06ScenarioStudio() {
   const { scenarios, shapes } = useScenarioGeometry();
   // Harita aracı: null | 'close' (kapatılacak sokağa tıkla) | 'link' (yeni yolun iki ucuna tıkla)
   const [mode, setMode] = useState(null);
-  // Yeni yol çizimi: kullanıcının sırayla tıkladığı serbest noktalar (hiçbiri kendiliğinden bir yere yapışmaz)
-  // Yeni yol sürükleyerek çizilir: her basılı tutma bir çizgi parçası, parçalar uç uca eklenir
+  // Yeni yol sürükleyerek ya da köşelerine tıklayarak çizilir; parçalar uç uca eklenir
   const [strokes, setStrokes] = useState([]);
   const drawPts = useMemo(() => joinStrokes(strokes), [strokes]);
   const lastPx = useRef(null);
+  // Çizilen yol ne olacak: 'plan' (etkisi ölçülecek yeni yol) | 'missing' (gerçekte var, haritada eksik: mevcut haritaya eklenir)
+  const [roadKind, setRoadKind] = useState('plan');
   const [lastDraft, setLastDraft] = useState(null); // bitirilen çizim: "Çizimi düzenle" ile geri getirilir
   // Klavye: Ctrl+Z geri al (yalnız çizim sırasında; yazı alanlarında çalışmaz)
   useEffect(() => {
@@ -116,6 +118,10 @@ export default function Screen06ScenarioStudio() {
     return () => window.removeEventListener('keydown', onKey);
   }, [mode]);
   const setDrawPts = () => setStrokes([]);
+  // Kurulamayan yol: çizim ekranda kalır, nedeni çubukta yazar; çizim değişince uyarı kendiliğinden kalkar
+  const pendingLink = useRef(null); // sonucu beklenen çizim: { index, strokes }
+  const [refused, setRefused] = useState(null); // { strokes, text }
+  const issue = refused && refused.strokes === strokes ? refused.text : null;
   const [note, setNote] = useState('Yayalaştırma alternatifi');
   // Ölçüm sonrası haritada ne gösterilsin: 'flow' (akış değişimi) | 'spill' (kuyruğu taşan sokaklar) | 'none'
   const [mapView, setMapView] = useState('flow');
@@ -174,13 +180,33 @@ export default function Screen06ScenarioStudio() {
     if (watch) { simPause(); setWatch(false); }
     else { setWatch(true); if (simStatus === 'ready' || simStatus === 'paused') simPlay(); }
   };
+  // Çizilen yol kurulamadıysa listeden çıkarılır, çizim düzeltilmek üzere geri gelir (sessizce kaybolmaz)
+  const { report: simReport, settings: simSettings, configure } = sim;
+  useEffect(() => {
+    const p = pendingLink.current;
+    if (!p) return;
+    if (p.before === simReport || !simReport || simStatus === 'building') return;
+    pendingLink.current = null;
+    const bad = simReport.rejected?.connectors?.find(c => c.index === p.index);
+    if (!bad || mode || linksOf(simSettings).length !== p.index + 1) return;
+    configure(removeLink(simSettings, p.index));
+    setLastDraft(null); setMode('link'); setStrokes(p.strokes);
+    setRefused({ strokes: p.strokes, text: LINK_PROBLEMS[bad.problem] ?? LINK_PROBLEMS.invalid });
+  }, [simReport, simStatus, simSettings, configure, mode]);
+  // "Haritayı düzelt" sekmesindeki ya da eksik yol eklemedeki değişiklik senaryo haritasına kendiliğinden geçer
+  const { mapEditsPending, syncMapEdits } = ws;
+  useEffect(() => { if (mapEditsPending) syncMapEdits(); }, [mapEditsPending]); // eslint-disable-line react-hooks/exhaustive-deps
   if (ws.simRoads.length < 2) {
-    return <Panel><Empty action={<Button primary onClick={() => ws.setScreen(2)}>Haritada alan seç →</Button>}>Senaryo tasarlamak için önce bir alanı analiz edip simülasyona aktarın.</Empty></Panel>;
+    return <><EditTabs /><Panel><Empty action={<Button primary onClick={() => ws.setScreen(2)}>Haritada alan seç →</Button>}>Sokak kapatmak ya da yol eklemek için önce bir alanı analiz edip simülasyona aktarın.</Empty></Panel></>;
   }
 
   // Senaryoları yalnız kullanıcı kurar. Kapat: tıklanan noktadaki sokak parçası (iki kavşak arası); ağı bölüyorsa
   // motor S1'i kurmaz ve nedenini bildirir. Yeni yol: iki tıklama en yakın kavşaklara bağlanır; motor denetler.
-  const onMapClick = info => {
+  const onMapClick = (info, event) => {
+    if (mode === 'link') { // tıklama: yol tıklanan noktaya kadar düz uzar
+      if (info.coordinate && !event?.rightButton) setStrokes(s => [...s, [[info.coordinate[0], info.coordinate[1]]]]);
+      return;
+    }
     if (mode === 'close') {
       if (!info.object?.geometry || info.object.properties?.type === 'building' || info.object.properties?._source) return;
       if (sim.status === 'building') { ws.notify('Ağ kuruluyor; bitince bir sonraki sokağa tıklayın.'); return; }
@@ -192,8 +218,8 @@ export default function Screen06ScenarioStudio() {
     }
   };
   // Sürükleyerek çizim: basınca yeni parça başlar (öncekinin ucundan devam eder), sürükledikçe ~4 pikselde bir nokta eklenir
-  const onDrawStart = info => {
-    if (mode !== 'link' || !info.coordinate) return;
+  const onDrawStart = (info, event) => {
+    if (mode !== 'link' || !info.coordinate || event?.rightButton) return; // sağ tuş haritayı döndürür
     lastPx.current = [info.x, info.y];
     setStrokes(s => [...s, [[info.coordinate[0], info.coordinate[1]]]]);
   };
@@ -204,6 +230,7 @@ export default function Screen06ScenarioStudio() {
     setStrokes(s => (s.length ? [...s.slice(0, -1), [...s[s.length - 1], [info.coordinate[0], info.coordinate[1]]]] : s));
   };
   const onDrawEnd = () => {
+    if (!lastPx.current) return;
     lastPx.current = null;
     setStrokes(s => (s.length && s[s.length - 1].length < 2 && s.length > 1 ? s.slice(0, -1) : s)); // yalnız tıklama: boş parça atılır
   };
@@ -212,6 +239,15 @@ export default function Screen06ScenarioStudio() {
     if (drawOutside) { ws.notify('Yolun kırmızı kısmı seçili alanın dışında. Geri al ile silip alanın içinde kalacak biçimde çizin.', 'error'); return; }
     const path = simplifyPath(drawPts, 2);
     if (path.length < 2) return;
+    if (roadKind === 'missing' && ws.canSyncMap) {
+      const { path: road, joined } = snapEnds(path, ws.simRoads);
+      if (!joined) { ws.notify('Yolun en az bir ucu mevcut bir sokağa değmeli. Bir sokağın üstünden başlayarak yeniden çizin.', 'error'); return; }
+      ws.editor.addRoad(road);
+      setDrawPts([]); setMode(null);
+      ws.notify('Yol mevcut haritaya eklendi. Adını, yönünü değiştirmek ya da silmek için “Haritayı düzelt” sekmesini açın.');
+      return;
+    }
+    pendingLink.current = { index: linksOf(sim.settings).length, strokes, before: sim.report };
     sim.configure(addLink(sim.settings, { fromLonLat: path[0], toLonLat: path[path.length - 1], via: path.slice(1, -1) }));
     setLastDraft(strokes);
     setDrawPts([]); setMode(null);
@@ -237,6 +273,7 @@ export default function Screen06ScenarioStudio() {
 
   return (
     <>
+      <EditTabs />
       <p className="gs-purpose"><b>Bu ekran hangi soruyu yanıtlıyor?</b> Bir sokak yol çalışması ya da yayalaştırma için kapatılırsa
         veya yeni bir bağlantı yolu açılırsa mahalle trafiği nasıl değişir? Aynı araç talebi değişiklikten önce ve sonra simüle edilir;
         yolculuk süresi, kuyruk ve trafiğin kaydığı sokaklar ölçülerek karar özeti verilir.</p>
@@ -266,22 +303,28 @@ export default function Screen06ScenarioStudio() {
               fitBounds={ws.transfer?.bounds ?? boundsOfFeatures(ws.simRoads)} onClick={onMapClick} cursor={mode ? 'crosshair' : undefined}
               dragPan={mode !== 'link'} onDragStart={onDrawStart} onDrag={onDrawMove} onDragEnd={onDrawEnd} />
           )}
-          <div className="gs-maptools">
+          {mode !== 'link' && <div className="gs-maptools">
             <button type="button" className={`gs-button${mode === 'close' ? ' chosen' : ''}`} onClick={() => chooseMode('close')}>Yol kapat</button>
             <button type="button" className={`gs-button${mode === 'link' ? ' chosen' : ''}`} onClick={() => chooseMode('link')}>Yeni yol çiz</button>
             <button type="button" className={`gs-button${watch ? ' chosen' : ''}`} disabled={sim.status === 'error' || sim.status === 'idle'} onClick={toggleWatch}>{watch ? 'Trafiği durdur' : 'Trafiği izle'}</button>
             <button type="button" className={`gs-button${showCompare ? ' chosen' : ''}`} disabled={!canCompare} title={canCompare ? 'Değişiklikten önceki ve sonraki haritayı yan yana kaydırarak karşılaştırın' : 'Önce bir sokak kapatın ya da yeni yol çizin'} onClick={toggleCompare}>⟷ Önce / sonra</button>
-          </div>
+          </div>}
           {mode === 'close' && <div className="gs-maphint below">Kapatmak istediğiniz sokaklara sırayla tıklayın; kapalı sokağa tıklarsanız açılır. Bitince "Yol kapat"a yeniden basın</div>}
-          {mode === 'link' && <div className="gs-drawbar">
-            <span className={drawOutside ? 'warn' : undefined}>{drawOutside
-              ? 'Kırmızı kısım seçili alanın dışında: orada bina ve yol bilgisi yok. Geri al ile silin.'
-              : drawPts.length ? 'Basılı tutup çizmeye devam edin; yolu bir sokağın üstünde bitirin' : 'Bir sokağın üstünden (kavşak ya da sokağın herhangi bir yeri) başlayın; fareyi basılı tutarak çizin'}</span>
+          {mode === 'link' && <><div className="gs-drawbar drawing">
+            <div className="gs-roadkind" role="radiogroup" aria-label="Çizilen yolun türü">
+              <button type="button" role="radio" aria-checked={roadKind === 'plan'} onClick={() => setRoadKind('plan')} title="Henüz olmayan bir yol: trafiğe etkisi ölçülür">Yeni yol planla</button>
+              <button type="button" role="radio" aria-checked={roadKind === 'missing'} disabled={!ws.canSyncMap} onClick={() => setRoadKind('missing')}
+                title={ws.canSyncMap ? 'Gerçekte olan ama haritada görünmeyen yol: mevcut haritaya eklenir' : 'Kayıtlı deneyin haritası değiştirilemez'}>Haritada eksik yolu ekle</button>
+            </div>
             <button type="button" disabled={!strokes.length} onClick={undoDraw} title="Son düz parçayı siler (Ctrl+Z)">↶ Geri al</button>
             <button type="button" disabled={!strokes.length} onClick={() => setStrokes([])}>Temizle</button>
             <button type="button" onClick={() => chooseMode('link')}>İptal</button>
             <button type="button" className="primary" disabled={drawPts.length < 2 || drawOutside} title={drawOutside ? 'Önce alanın dışına taşan kırmızı kısmı silin' : undefined} onClick={finishLink}>✓ Çizimi bitir</button>
-          </div>}
+          </div>
+          <div className={`gs-drawhint${drawOutside || issue ? ' warn' : ''}`} role={drawOutside || issue ? 'alert' : undefined}>{drawOutside
+            ? 'Kırmızı kısım seçili alanın dışında: orada bina ve yol bilgisi yok. Geri al ile silin.'
+            : issue ? `Yol eklenemedi. ${issue}`
+            : drawPts.length ? 'Sürükleyerek ya da tıklayarak devam edin; yolu bir sokağın üstünde bitirin' : 'Bir sokağın üstünden başlayın: basılı tutup sürükleyin ya da köşelere tıklayın'}</div></>}
           {mode !== 'link' && !showCompare && linksOf(sim.settings).length > 0 && <div className="gs-drawbar compact">
             <button type="button" onClick={editLink} title="Son yeni yolu kaldırır ve çizimi düzenlemek için geri getirir">{lastDraft ? '↶ Son çizimi düzenle' : '↶ Son yolu yeniden çiz'}</button>
           </div>}
@@ -292,8 +335,8 @@ export default function Screen06ScenarioStudio() {
               : active === 'S2' && scenarios.S2 ? `Mor yol yeni yol: araçlar kısa geliyorsa kullanır · ${fmt.int(sim.live?.vehicles ?? 0)} araç · ${fmt.int(sim.live?.t ?? 0)} sn`
               : `${fmt.int(sim.live?.vehicles ?? 0)} araç · ${fmt.int(sim.live?.t ?? 0)} sn · karşılaştırmak için üstteki sekmeleri değiştirin`}
           </div>}
-          {!showCompare && fresh && mapView !== 'none' && <FlowLegend fresh={fresh} level={flowLevel} spill={mapView === 'spill'} what={WHAT[target]} />}
-          {!showCompare && <div className="gs-maptag">
+          {!showCompare && mode !== 'link' && fresh && mapView !== 'none' && <FlowLegend fresh={fresh} level={flowLevel} spill={mapView === 'spill'} what={WHAT[target]} />}
+          {!showCompare && mode !== 'link' && !(fresh && mapView !== 'none') && <div className="gs-maptag">
             {active} / {SCENARIO_LABELS[active]}
             <span>{active === 'S0' ? 'Değiştirilmemiş temel ağ' : active === 'S1' ? 'Limon yeşili çizgi: kapatılan sokak' : active === 'S2' ? 'Mor çizgi: çizdiğiniz yeni yol' : 'Limon yeşili: kapalı sokak · mor: yeni yol'}</span>
           </div>}
@@ -305,6 +348,9 @@ export default function Screen06ScenarioStudio() {
               <span>Harita {fmt.version(ws.mapRevision)} · {fmt.int(ws.simBuildings.length)} bina · {fmt.int(ws.simRoads.length)} yol parçası</span>
             </div>
             {!hasChange && <p className="gs-muted" style={{ marginTop: 0 }}>İstediğiniz kadar sokak kapatıp yeni yol çizebilirsiniz. "Yol kapat"a basıp sokaklara tıklayın ya da "Yeni yol çiz" ile yolu çizin; ikisi birden varsa S3 hepsini aynı ağda gösterir.</p>}
+            {ws.editor.dirty && <Note tone="warning">Haritada kaydedilmemiş düzeltme var.
+              <div className="gs-buttonrow" style={{ marginTop: 8 }}><Button small disabled={ws.editor.busy} onClick={ws.editor.save}>{ws.editor.busy ? 'Kaydediliyor…' : 'Haritayı kaydet'}</Button>
+                {ws.editor.undoCount > 0 && <Button small disabled={ws.editor.busy} onClick={ws.editor.undo}>Son düzeltmeyi geri al</Button>}</div></Note>}
             <ChangeList sim={sim} onChange={kind => { if (kind !== 'closed') setLastDraft(null); }} />
             {linkOutside && <Note tone="warning">Yeni yollardan biri seçili alanın dışına taşıyor. Orada bina ve yol bilgisi olmadığı için yolun bir binadan geçip geçmediği denetlenemez. Yolu alanın içinde yeniden çizin.</Note>}
             {onExisting && <Note tone="warning">Yeni bir yolun %{Math.round(overlap * 100)}'i mevcut bir yolun hemen üstünden ya da yanından gidiyor. Bu haliyle gerçek bir yeni bağlantıyı ölçmez; iki uzak sokağı bağlayacak biçimde yeniden çizin.</Note>}

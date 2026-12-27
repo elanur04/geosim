@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { GeoJsonLayer, ScatterplotLayer } from '@deck.gl/layers';
+import { GeoJsonLayer, PathLayer, ScatterplotLayer } from '@deck.gl/layers';
 import { useWorkspace } from '../app/WorkspaceContext';
 import GeoMap from '../app/GeoMap';
+import EditTabs from '../app/EditTabs';
 import { Button, Detail, Field, Legend, Note, Panel, Pill } from '../app/ui';
 import { fmt, roadClassLabel } from '../app/constants';
+import { rotateHandle } from '../app/buildingShapes';
 import { footprintArea, lineLengthM, polygonIssues } from '../app/geometry';
 
 const SOURCE_LABELS = { osm: 'OpenStreetMap', manual: 'Elle çizildi', roboflow: 'Yapay zekâ tespiti' };
@@ -76,7 +78,6 @@ const ICONS = {
   select: <path d="M5 3l12 8-5 1.2L14.5 18l-2.3 1-2.5-5.6L6 16.5z" />,
   move: <><path d="M12 3v18M3 12h18" /><path d="M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" /></>,
   building: <><rect x="4" y="6" width="16" height="12" rx="1" /><circle cx="4" cy="6" r="1.6" /><circle cx="20" cy="18" r="1.6" /></>,
-  road: <><path d="M4 19c3-1 4-6 8-7s5-5 8-8" /><circle cx="4" cy="19" r="1.6" /><circle cx="20" cy="4" r="1.6" /></>,
   redraw: <><path d="M4 20l4-1 10-10-3-3L5 16z" /><path d="M13 7l3 3" /></>,
   remove: <path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" />,
   undo: <><path d="M9 5L4 10l5 5" /><path d="M4 10h10a5 5 0 010 10h-3" /></>,
@@ -101,11 +102,13 @@ const ToolGroup = ({ caption, children }) => (
   <div className="gs-toolgroup"><div className="gs-toolgroup-items">{children}</div><div className="gs-toolgroup-caption">{caption}</div></div>
 );
 
+const MIDPOINT_MIN_PX = 34; // daha kısa kenarda ortadaki nokta köşelerin üstüne biner, gösterilmez
+
 export default function Screen04Editor() {
   const ws = useWorkspace();
   const e = ws.editor, f = e.selected;
   const drawing = e.mode.startsWith('add_') || e.mode.startsWith('replace_');
-  const tool = e.mode === 'add_building' ? 'building' : e.mode === 'add_road' ? 'road' : e.mode === 'move_vertex' ? 'vertex' : 'select';
+  const tool = e.mode === 'add_building' ? 'building' : e.mode === 'move_vertex' ? 'vertex' : 'select';
   const medianFloors = ws.sim.report?.demand?.medianFloors ?? 1;
 
   const vertices = useMemo(() => {
@@ -121,20 +124,41 @@ export default function Screen04Editor() {
     return found;
   }, [f, e.mode]);
 
+  // Kenar ortasındaki küçük noktalar (sürüklenince yeni köşe) ve binanın üstündeki döndürme tutamacı
+  const { zoom, bearing = 0, latitude } = ws.viewState;
+  const metersPerPx = 78271.517 * Math.cos(latitude * Math.PI / 180) / 2 ** zoom;
+  const handles = useMemo(() => {
+    if (!vertices.length || !f) return { mids: [], rotate: null };
+    const mids = [], closed = f.properties.type === 'building';
+    vertices.forEach((v, k) => {
+      const i = v.vertexPath.at(-1), same = n => n && n.vertexPath.slice(0, -1).join() === v.vertexPath.slice(0, -1).join();
+      const next = same(vertices[k + 1]) ? vertices[k + 1] : closed ? vertices[k - i] : null;
+      if (!next || lineLengthM([v.position, next.position]) < MIDPOINT_MIN_PX * metersPerPx) return;
+      mids.push({ position: [(v.position[0] + next.position[0]) / 2, (v.position[1] + next.position[1]) / 2], insertPath: [...v.vertexPath.slice(0, -1), i + 1] });
+    });
+    return { mids, rotate: closed ? rotateHandle(f.geometry, bearing, 30 * metersPerPx) : null };
+  }, [vertices, f, metersPerPx, bearing]);
+
   const extraLayers = useMemo(() => {
-    // Sürüklenirken taslak: bina için kapalı dikdörtgen, yol için serbest çizgi (+ uç noktalar)
-    const pts = e.points, building = e.mode.endsWith('building'), draft = [];
+    // Sürüklenirken taslak: bina için kapalı biçim, yol için serbest çizgi (+ uç noktalar)
+    const pts = e.polyDrawing && e.cursorPoint ? [...e.points, e.cursorPoint] : e.points, building = e.mode.endsWith('building'), draft = [];
+    const idle = !e.dragPreview; // sürüklerken eski yerdeki noktalar gizlenir
     if (building && pts.length >= 3) draft.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[...pts, pts[0]]] } });
     else if (pts.length > 1) draft.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts } });
     for (const p of building ? pts : [pts[0], pts.at(-1)].filter(Boolean)) draft.push({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } });
     if (e.dragPreview) draft.push({ type: 'Feature', properties: {}, geometry: e.dragPreview });
     return [
       new GeoJsonLayer({ id: 'draft-feature', data: { type: 'FeatureCollection', features: draft }, pointType: 'circle',
-        getPointRadius: 5, pointRadiusUnits: 'pixels', getFillColor: [244, 205, 111, 110], getLineColor: [244, 205, 111], lineWidthMinPixels: 3, pickable: false }),
-      new ScatterplotLayer({ id: 'editable-vertices', data: vertices, getPosition: d => d.position, getRadius: 5, radiusUnits: 'pixels',
-        getFillColor: [249, 221, 156], getLineColor: [84, 63, 24], stroked: true, lineWidthMinPixels: 1, pickable: true }),
+        getPointRadius: 5, pointRadiusUnits: 'pixels', getFillColor: [244, 205, 111, 110], getLineColor: [244, 205, 111], getLineWidth: 3, lineWidthUnits: 'pixels', pickable: false }),
+      new PathLayer({ id: 'rotate-stem', data: idle && handles.rotate ? [handles.rotate] : [], getPath: d => [d.top, d.handle], getColor: [244, 205, 111, 200], getWidth: 1.5, widthUnits: 'pixels', pickable: false }),
+      new ScatterplotLayer({ id: 'edge-midpoints', data: idle ? handles.mids : [], getPosition: d => d.position, getRadius: 3.5, radiusUnits: 'pixels',
+        getFillColor: [84, 63, 24], getLineColor: [249, 221, 156], stroked: true, getLineWidth: 1.5, lineWidthUnits: 'pixels', pickable: true }),
+      new ScatterplotLayer({ id: 'rotate-handle', data: idle && handles.rotate ? [{ rotate: true, position: handles.rotate.handle }] : [], getPosition: d => d.position, getRadius: 8, radiusUnits: 'pixels',
+        getFillColor: [94, 234, 212], getLineColor: [6, 32, 28], stroked: true, getLineWidth: 2, lineWidthUnits: 'pixels', pickable: true }),
+      new ScatterplotLayer({ id: 'editable-vertices', data: idle ? vertices : [], getPosition: d => d.position, getRadius: 5, radiusUnits: 'pixels',
+        getFillColor: [249, 221, 156], getLineColor: [84, 63, 24], stroked: true, getLineWidth: 1, lineWidthUnits: 'pixels', pickable: true }),
     ];
-  }, [e.points, e.mode, e.dragPreview, vertices]);
+  }, [e.points, e.polyDrawing, e.cursorPoint, e.mode, e.dragPreview, vertices, handles]);
 
   // Düzenlenmiş harita (kaydedilmemiş olsa da) dondurulmuş kopya olarak aktarılır; aktarım ekranı sürüm durumunu gösterir
   const goToSimulation = () => {
@@ -157,13 +181,15 @@ export default function Screen04Editor() {
       const t = ev.target;
       if (!enabled || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t?.tagName) || t?.isContentEditable) return;
       const k = ev.key.toLowerCase();
-      if ((ev.ctrlKey || ev.metaKey) && k === 'z') { ev.preventDefault(); if (ed.undoCount && !ed.busy) ed.undo(); return; }
+      if ((ev.ctrlKey || ev.metaKey) && k === 'z') { ev.preventDefault(); if (ed.polyDrawing) { ed.removeLastPoint(); return; } if (ed.undoCount && !ed.busy) ed.undo(); return; }
       if ((ev.ctrlKey || ev.metaKey) && k === 's') { ev.preventDefault(); if (!ed.busy) ed.save(); return; }
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-      if (k === 'escape') ed.cancelDrawing();
+      if (ed.polyDrawing && k === 'enter' && t?.tagName !== 'BUTTON') { ev.preventDefault(); ed.finishDrawing(); }
+      else if (ed.polyDrawing && (k === 'backspace' || k === 'delete')) { ev.preventDefault(); ed.removeLastPoint(); }
+      else if (ed.mode === 'move_vertex' && (k === 'backspace' || k === 'delete')) { ev.preventDefault(); ed.removeCorner(); }
+      else if (k === 'escape') ed.cancelDrawing();
       else if (k === 'v') pick('select');
       else if (k === 'b') pick('building');
-      else if (k === 'r') pick('road');
       else if (k === 'm' && sel && !inDraw) ed.beginMove();
       else if ((k === 'delete' || k === 'backspace') && sel && !inDraw && !ed.busy) { ev.preventDefault(); ed.removeSelected(); }
     };
@@ -171,14 +197,16 @@ export default function Screen04Editor() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const hint = drawing ? (e.mode.endsWith('building') ? 'Basılı tutup sürükleyin: bina dikdörtgeni bırakınca eklenir'
+  const hint = drawing ? (e.polyDrawing ? (e.points.length < 3 ? 'Sıradaki köşeye tıklayın · Geri al son köşeyi siler' : 'Bitirmek için ilk köşeye tıklayın · Geri al son köşeyi siler')
+    : e.mode.endsWith('building') ? 'Dikdörtgen bina: basılı tutup sürükleyin · Başka biçim: köşelerine sırayla tıklayın'
     : 'Basılı tutup yolu çizin: bırakınca yol eklenir')
-    : e.mode === 'move_vertex' ? 'Köşenin yeni konumuna tıklayın'
+    : e.mode === 'move_vertex' ? 'Köşenin yeni konumuna tıklayın ya da Delete ile köşeyi silin'
       : e.mode === 'move_feature' ? 'Nesneyi yeni yerine sürükleyin'
-        : tool === 'select' && f ? 'Köşeyi taşımak için sarı noktayı sürükleyin' : null;
+        : tool === 'select' && f ? (f.properties.type === 'building' ? 'Yeşil nokta: döndür · sarı nokta: köşeyi taşı · kenardaki küçük nokta: yeni köşe' : 'Sarı nokta: köşeyi taşı · küçük nokta: yeni köşe') : null;
 
   return (
     <>
+      <EditTabs />
       <div className="gs-ribbon" role="toolbar" aria-label="Harita düzenleme araçları">
         <ToolGroup caption="Dosya">
           <Tool icon="save" label={e.busy ? 'Kaydediliyor…' : 'Kaydet'} title="Sürüm kaydet (Ctrl+S)" disabled={e.busy || !ws.geoJson} onClick={e.save} />
@@ -189,16 +217,15 @@ export default function Screen04Editor() {
           <Tool icon="move" label="Taşı" title="Seçili nesneyi sürükleyerek taşı (M)" active={e.mode === 'move_feature'} disabled={!f || drawing} onClick={e.beginMove} />
         </ToolGroup>
         <ToolGroup caption="Çiz">
-          <Tool icon="building" label="Bina" title="Bina çiz: sürükleyerek dikdörtgen (B)" active={e.mode === 'add_building'} disabled={!ws.geoJson} onClick={() => setTool('building')} />
-          <Tool icon="road" label="Yol" title="Yol çiz: basılı tutup çiz (R)" active={e.mode === 'add_road'} disabled={!ws.geoJson} onClick={() => setTool('road')} />
+          <Tool icon="building" label="Bina" title="Bina çiz: sürükle ya da köşelerine tıkla (B)" active={e.mode === 'add_building'} disabled={!ws.geoJson} onClick={() => setTool('building')} />
         </ToolGroup>
         <ToolGroup caption="Nesne">
           <Tool icon="redraw" label="Yeniden çiz" title="Seçili nesnenin sınırını yeniden çiz" active={e.mode.startsWith('replace_')}
             disabled={!f || drawing} onClick={() => e.beginDrawing(f.properties.type, true)} />
-          <Tool icon="remove" label="Sil" title="Seçili nesneyi sil (Delete)" tone="danger" disabled={!f || e.busy || drawing} onClick={e.removeSelected} />
+          <Tool icon="remove" label={e.mode === 'move_vertex' ? 'Köşeyi sil' : 'Sil'} title={e.mode === 'move_vertex' ? 'Seçili köşeyi sil (Delete)' : 'Seçili nesneyi sil (Delete)'} tone="danger" disabled={!f || e.busy || drawing} onClick={e.mode === 'move_vertex' ? e.removeCorner : e.removeSelected} />
         </ToolGroup>
         <ToolGroup caption="Düzen">
-          <Tool icon="undo" label={`Geri al${e.undoCount ? ` (${e.undoCount})` : ''}`} title="Geri al (Ctrl+Z)" disabled={!e.undoCount || e.busy} onClick={e.undo} />
+          <Tool icon="undo" label={`Geri al${e.undoCount ? ` (${e.undoCount})` : ''}`} title={e.polyDrawing ? 'Son köşeyi sil (Ctrl+Z)' : 'Geri al (Ctrl+Z)'} disabled={(!e.undoCount && !e.polyDrawing) || e.busy} onClick={e.polyDrawing ? e.removeLastPoint : e.undo} />
           <Tool icon="cancel" label="İptal" title="Çizimi / taşımayı iptal et (Esc)" disabled={e.mode === 'select'} onClick={e.cancelDrawing} />
         </ToolGroup>
         <div className="gs-ribbon-spacer" />
@@ -224,7 +251,7 @@ export default function Screen04Editor() {
         <div>
           <Panel title="Nesne özellikleri">
             {f ? (f.properties.type === 'building' ? <BuildingForm f={f} e={e} medianFloors={medianFloors} /> : <RoadForm f={f} e={e} />)
-              : <p className="gs-muted" style={{ fontSize: 11 }}>Düzenlemek için haritadaki bir bina veya yola tıklayın.</p>}
+              : <p className="gs-muted" style={{ fontSize: 11 }}>Düzenlemek için haritadaki bir bina veya yola tıklayın. Yeni yol çizmek için “Yol kapat / yol ekle” sekmesine geçin.</p>}
           </Panel>
           <Panel title="Çalışma alanı kaydı">
             <Field label="Çalışma alanı adı"><input className="gs-input" value={e.name} onChange={ev => e.setName(ev.target.value)} /></Field>

@@ -19,7 +19,7 @@ import {
   buildingSource, withoutAiBuildings, formatApiDetail, friendlyError, getViewportBoundingBox, areaPlaceName,
 } from './constants';
 import { connectedAreaRoads } from './areaNetwork';
-import { clipCollectionToArea, closeRing, polygonIssues, rectangleRing, ringBounds, squareRingKm } from './geometry';
+import { clipCollectionToArea, polygonIssues, rectangleRing, ringBounds, squareRingKm } from './geometry';
 import { loadArchivedRun } from './archiveLoad';
 import { placeNameAt } from './places';
 import { FIRST_WORKSPACE, loadLastWorkspace, saveLastWorkspace } from './lastWorkspace';
@@ -287,31 +287,17 @@ export default function useGeoWorkspace() {
   }, [geoJson, roadsGeoJson]);
 
   // ── Alan seçimi (A-01) ──
-  const [selectionTool, setSelectionTool] = useState('rectangle');
   const [selectionDraft, setSelectionDraft] = useState([]);
   const [selectionActive, setSelectionActive] = useState(false);
   const [area, setArea] = useState(null);
 
-  const startSelection = useCallback(tool => { setSelectionTool(tool); setSelectionDraft([]); setSelectionActive(true); }, []);
+  // Alan, haritada basılı tutup sürüklenerek seçilir; bırakınca seçim tamamlanır (Screen02AreaSelection)
+  const startSelection = useCallback(() => { setSelectionDraft([]); setSelectionActive(true); }, []);
   const cancelSelection = useCallback(() => { setSelectionDraft([]); setSelectionActive(false); }, []);
   const commitArea = useCallback((ring, kind) => {
     setArea({ id: 'A-01', kind, ring, createdAt: new Date().toISOString() });
     setSelectionDraft([]); setSelectionActive(false);
   }, []);
-  const selectionClick = useCallback(coordinate => {
-    if (!selectionActive || !coordinate) return false;
-    const pt = coordinate.slice(0, 2);
-    if (selectionTool === 'rectangle') {
-      if (!selectionDraft.length) setSelectionDraft([pt]);
-      else commitArea(rectangleRing(selectionDraft[0], pt), 'Dikdörtgen');
-    } else setSelectionDraft(d => [...d, pt]);
-    return true;
-  }, [selectionActive, selectionTool, selectionDraft, commitArea]);
-  const finishPolygon = useCallback(() => {
-    const ring = closeRing(selectionDraft);
-    if (!ring || selectionDraft.length < 3) { notify('Poligon için en az üç köşe seçin.', 'error'); return; }
-    commitArea(ring, 'Poligon');
-  }, [selectionDraft, commitArea, notify]);
   const selectView = useCallback(() => {
     // Görünen alanın ortasındaki kareyi seçer (hızlı başlangıç)
     const b = getViewportBoundingBox(viewState.latitude, viewState.longitude, viewState.zoom, 700, 700);
@@ -409,6 +395,13 @@ export default function useGeoWorkspace() {
     if (hasEdits && transfer.sourceEditCount !== editor.undoCount) return true;
     return false;
   }, [transfer, area, geoJson, roadsGeoJson, savedRegion?.id, savedRegion?.revision, hasEdits, editor.undoCount]);
+
+  // Aktarılan alan hâlâ haritadaki alansa, haritada yapılan düzeltme simülasyon kopyasına geçirilebilir
+  // (kayıtlı deneyden açılan harita kendi kopyasıdır, ona dokunulmaz)
+  const canSyncMap = !transfer || (!!area && transfer.ring === area.ring);
+  const mapEditsPending = !!transfer && canSyncMap && editor.mode === 'select' && !isAnalyzing && !isAiEnriching
+    && transfer.sourceGeoJson !== geoJson && (hasEdits || !!savedRegion || transfer.sourceEditCount !== editor.undoCount);
+  const syncMapEdits = useCallback(() => transferArea({ purpose: transfer?.purpose, studyName: transfer?.studyName, context: transfer?.context }), [transferArea, transfer]);
 
   // Düzenleyiciden simülasyona geçiş: seçili alan varsa o, yoksa kayıtlı sınır, o da yoksa haritanın tamamı aktarılır
   const transferEditorMap = useCallback(() => {
@@ -572,8 +565,8 @@ export default function useGeoWorkspace() {
     geoJson, roadsGeoJson, buildings, roads, counts, meta: geoJson?.meta ?? null,
     isAnalyzing, isAiEnriching, isLoadingRoads, error, setError, toast, notify, regionName, areaName: areaPlaceName(area?.ring, regionName), setRegionName,
     analysisLog, backendOnline, evaluation, setEvaluation, frozenModel, setFrozenModel, alignOsmOffset, setAlignOsmOffset, analyze, openArchive, fetchRoads, searchLocations, editor,
-    selectionTool, selectionDraft, selectionActive, startSelection, cancelSelection, selectionClick, finishPolygon, selectView, selectSquareKm,
-    area, setArea, areaContent, transfer, setTransfer, transferStale, transferArea, transferEditorMap, saveArea,
+    selectionDraft, setSelectionDraft, selectionActive, startSelection, cancelSelection, commitArea, selectView, selectSquareKm,
+    area, setArea, areaContent, transfer, setTransfer, transferStale, transferArea, transferEditorMap, canSyncMap, mapEditsPending, syncMapEdits, saveArea,
     sim, simRoads, simBuildings, simBoundary, impactStudy, experiments, openExperiment, compareRequest, setCompareRequest, batch, floorsBatch, osmBatch, scientificEligible, scientificIssues, startBatch,
   };
 }

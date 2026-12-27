@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useWorkspace } from '../app/WorkspaceContext';
 import GeoMap from '../app/GeoMap';
-import { Button, Detail, Field, Legend, Note, Pill, Segment } from '../app/ui';
+import { Button, Detail, Field, Legend, Note, Pill } from '../app/ui';
 import { SOURCE_STYLES, fmt } from '../app/constants';
-import { ringAreaKm2, zoomForKm } from '../app/geometry';
+import { rectangleRing, ringAreaKm2, zoomForKm } from '../app/geometry';
 
 const css = rgb => `rgb(${rgb.join(',')})`;
+const MIN_BOX_PX = 12; // bundan küçük sürükleme tıklama sayılır, alan seçilmez
 
 function LocationPanel() {
   const ws = useWorkspace();
@@ -84,10 +85,9 @@ function LocationPanel() {
       <Button primary block disabled={ws.isAnalyzing} onClick={analyzeHere}>{ws.isAnalyzing ? 'Taranıyor…' : 'Bölgeyi analiz et'}</Button>
       {ws.isAiEnriching && <p className="gs-footnote gs-amber">Uydu görüntüsü yapay zekâ ile taranıyor…</p>}
       <hr />
-      <h3 style={{ fontSize: 12, marginBottom: 8 }}>Seçim aracı</h3>
-      <Segment value={ws.selectionActive ? ws.selectionTool : ''} onChange={tool => ws.startSelection(tool)}
-        options={[{ value: 'rectangle', label: '▧ Dikdörtgen' }, { value: 'polygon', label: '◇ Poligon' }]} />
-      <p style={{ fontSize: 11, marginTop: 12 }} className="gs-muted">Simülasyona taşımak istediğin alanı sınırlandır.</p>
+      <h3 style={{ fontSize: 12, marginBottom: 8 }}>Alan seçimi</h3>
+      <Button block primary={ws.selectionActive} aria-pressed={ws.selectionActive} onClick={ws.selectionActive ? ws.cancelSelection : ws.startSelection}>{ws.selectionActive ? 'Seçimden vazgeç' : 'Fareyle alan seç'}</Button>
+      <p style={{ fontSize: 11, marginTop: 10 }} className="gs-muted">{ws.selectionActive ? 'Haritada sol tuşa basılı tutup sürükleyin; bırakınca alan seçilir.' : 'Ya da hazır bir alan kullanın:'}</p>
       {/* İki düğme yan yana: dar panelde alt alta sığmayıp kaydırma alanının dışında kalıyordu */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
         <Button small onClick={ws.selectView} disabled={!ws.geoJson}>Görünen alan</Button>
@@ -111,7 +111,7 @@ function SelectedAreaPanel() {
       <section className="gs-panel">
         <div className="gs-panelhead"><h3>Seçili alan</h3></div>
         <Pill tone="muted">Seçim bekleniyor</Pill>
-        <p className="gs-muted" style={{ fontSize: 11, marginTop: 14 }}>Sol paneldeki seçim aracıyla haritada bir alan çizin. Alan, sınırı ve harita sürümüyle simülasyon bölümüne taşınır.</p>
+        <p className="gs-muted" style={{ fontSize: 11, marginTop: 14 }}>Soldaki “Fareyle alan seç” düğmesine basıp haritada sürükleyin. Alan, sınırı ve harita sürümüyle simülasyon bölümüne taşınır.</p>
       </section>
     );
   }
@@ -157,18 +157,39 @@ function SelectedAreaPanel() {
 
 export default function Screen02AreaSelection() {
   const ws = useWorkspace();
-  const drawing = ws.selectionActive;
+  const drawing = ws.selectionActive, { setSelectionDraft, commitArea, cancelSelection } = ws;
+  const drag = useRef(null); // { from, ring }: basılan nokta ve o anki dikdörtgen
+  // Ekrandaki dikdörtgen: harita dönükse dört köşe ekrandan çevrilir, seçim ekranda da düz durur
+  const boxTo = info => {
+    const { from } = drag.current, vp = info.viewport;
+    if (!vp || Math.min(Math.abs(info.x - from[0]), Math.abs(info.y - from[1])) < MIN_BOX_PX) return null;
+    const at = (x, y) => vp.unproject([x, y]).slice(0, 2);
+    if (!vp.bearing) return rectangleRing(at(...from), at(info.x, info.y));
+    const a = at(...from);
+    return [a, at(info.x, from[1]), at(info.x, info.y), at(from[0], info.y), a];
+  };
+  const onDragStart = (info, event) => { if (drawing && !event?.rightButton) drag.current = { from: [info.x, info.y], ring: null }; };
+  const onDrag = info => { if (!drag.current) return; drag.current.ring = boxTo(info); setSelectionDraft(drag.current.ring ?? []); };
+  const onDragEnd = info => {
+    if (!drag.current) return;
+    const ring = boxTo(info) ?? drag.current.ring;
+    drag.current = null;
+    if (ring) commitArea(ring, 'Dikdörtgen'); else setSelectionDraft([]);
+  };
+  useEffect(() => {
+    if (!drawing) { drag.current = null; return undefined; }
+    const esc = e => { if (e.key === 'Escape') cancelSelection(); };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [drawing, cancelSelection]);
   return (
     <div className="gs-mapwork">
       <GeoMap variant="satellite" area={ws.area?.ring} draft={ws.selectionDraft}
         cursor={drawing ? 'crosshair' : undefined} pickable={!drawing}
-        onClick={info => { ws.selectionClick(info.coordinate); }} compass={false}>
+        dragPan={!drawing} onDragStart={onDragStart} onDrag={onDrag} onDragEnd={onDragEnd} compass="rotated">
         {drawing && (
-          <div className="gs-maphint">
-            {ws.selectionTool === 'rectangle'
-              ? (ws.selectionDraft.length ? 'Karşı köşeye tıklayın' : 'Dikdörtgenin ilk köşesine tıklayın')
-              : `Poligon köşelerine sırayla tıklayın · ${ws.selectionDraft.length} köşe`}
-            {ws.selectionTool === 'polygon' && ws.selectionDraft.length >= 3 && <> · <button type="button" className="gs-linkbtn" style={{ color: '#fff', textDecoration: 'underline' }} onClick={ws.finishPolygon}>Tamamla</button></>}
+          <div className="gs-maphint low">
+            Sol tuşa basılı tutup sürükleyin, bırakınca alan seçilir
             {' · '}<button type="button" className="gs-linkbtn" style={{ color: '#fff', textDecoration: 'underline' }} onClick={ws.cancelSelection}>İptal</button>
           </div>
         )}

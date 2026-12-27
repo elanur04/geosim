@@ -1,7 +1,10 @@
 import { useCallback, useRef, useState } from 'react';
-import { lineLengthM, rectangleRing, simplifyLine } from '../../app/geometry.js';
+import { lineLengthM, polygonIssues, simplifyLine } from '../../app/geometry.js';
+import { angleAt, boxSize, insertVertex, pivotOf, removeVertex, rotateGeometry, boxRing, squareUp } from '../../app/buildingShapes.js';
 
-const MIN_ROAD_M = 3, MIN_BUILDING_M = 2, SAMPLE_PX = 4;
+const MIN_ROAD_M = 3, MIN_BUILDING_M = 2, SAMPLE_PX = 4, CLOSE_PX = 12;
+// Seçili nesnenin sürüklenen noktaları: köşe, kenar ortası (yeni köşe) ve döndürme tutamacı
+const isHandle = o => !!(o?.vertexPath || o?.insertPath || o?.rotate);
 
 export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJson, setViewState, setError, setActiveRegionName, cancelAnalysis, backendUrl, onOpen }) {
   const [region, setRegion] = useState(null);
@@ -17,6 +20,7 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
   const [undoCount, setUndoCount] = useState(0);
   const [hoverVertex, setHoverVertex] = useState(false);
   const pressedVertex = useRef(null);
+  const [cursorPoint, setCursorPoint] = useState(null); // köşe tıklarken imleci izleyen kenarın ucu
   const [dragPreview, setDragPreview] = useState(null); // sürüklenen köşe/nesnenin anlık geometrisi
   const history = useRef([]);
   const drag = useRef(null);
@@ -98,13 +102,15 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
 
   const beginDrawing = (kind, replace = false) => {
     if (!geoJson) { setError('Önce bir bölge açın veya tarayın.'); return; }
-    cancelAnalysis(); setMode(`${replace ? 'replace' : 'add'}_${kind}`); setPoints([]); setVertex(null);
+    cancelAnalysis(); setMode(`${replace ? 'replace' : 'add'}_${kind}`); setPoints([]); setCursorPoint(null); setVertex(null);
   };
 
   const finishDrawing = (drawn = points) => {
     const building = mode.endsWith('building');
-    if (drawn.length < (building ? 3 : 2)) { setError(building ? 'Bina için haritada sürükleyerek bir dikdörtgen çizin.' : 'Yol için haritada basılı tutup sürükleyin.'); return; }
+    if (drawn.length < (building ? 3 : 2)) { setError(building ? 'Bina için en az üç köşe tıklayın ya da basılı tutup sürükleyin.' : 'Yol için haritada basılı tutup sürükleyin.'); return; }
     const pts = drawn;
+    if (building && polygonIssues({ type: 'Polygon', coordinates: [[...pts, pts[0]]] }).length) { setError('Bina kenarları birbirini kesiyor. Son köşeyi silip yeniden çizin.'); return; }
+    setError('');
     const geometry = { type: building ? 'Polygon' : 'LineString', coordinates: building ? [[...pts, pts[0]]] : pts };
     if (mode.startsWith('replace') && selected) patchSelected({}, geometry);
     else {
@@ -114,10 +120,32 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
           ...(building ? { height: 9, height_source: 'display_default', floors: null } : { width: 3, highway: 'residential', class: 'residential', oneway: 'no' }) } };
       change({ ...geoJson, features: [...geoJson.features, feature] }); setSelectedId(feature.id);
     }
-    setMode('select'); setPoints([]);
+    setMode('select'); setPoints([]); setCursorPoint(null);
+  };
+
+  // Gerçekte var olup haritada eksik kalan yolu ekler (çizim "Yol kapat / yol ekle" sekmesinde yapılır)
+  const addRoad = coordinates => {
+    if (!geoJson || coordinates.length < 2) return;
+    change({ ...geoJson, features: [...geoJson.features, { type: 'Feature', id: `manual_${crypto.randomUUID()}`, geometry: { type: 'LineString', coordinates },
+      properties: { type: 'road', source: 'manual', geometry_source: 'manual', name: 'Eklenen yol', review_status: 'unreviewed', width: 3, highway: 'residential', class: 'residential', oneway: 'no' } }] });
+  };
+
+  // Tek bina aracı: sürüklemek dikdörtgen çizer, tıklamak köşe koyar. İlk köşeye (ya da son köşeye ikinci kez)
+  // tıklamak binayı kapatır. polyDrawing: tıklanmış köşe var, çizim sürüyor
+  const buildingMode = mode.endsWith('_building');
+  const polyDrawing = buildingMode && points.length > 0 && !drag.current;
+  const nearPx = (info, p) => {
+    const q = p && info.viewport?.project?.(p);
+    return !!q && Math.hypot(q[0] - info.x, q[1] - info.y) <= CLOSE_PX;
+  };
+  const addCorner = info => {
+    if (points.length >= 3 && (nearPx(info, points[0]) || nearPx(info, points.at(-1)))) { finishDrawing(points); return; }
+    if (nearPx(info, points.at(-1))) return; // çift tıklama aynı yere ikinci köşe koymasın
+    setPoints([...points, squareUp(points, info.coordinate.slice(0, 2))]); setCursorPoint(null);
   };
 
   const onMapClick = info => {
+    if (buildingMode) { if (info.coordinate) addCorner(info); return; }
     if (mode === 'move_feature' && selected && info.coordinate) {
       const all = [];
       const collect = c => typeof c[0] === 'number' ? all.push(c) : c.forEach(collect);
@@ -139,18 +167,24 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
       if (closed && index === 0) ring[ring.length - 1] = ring[0];
       patchSelected({}, geometry); setVertex(null); setMode('select'); return;
     }
-    if (mode.startsWith('add_') || mode.startsWith('replace_')) return; // çizim yalnız sürükleyerek yapılır
+    if (mode.startsWith('add_') || mode.startsWith('replace_')) return; // yol sürükleyerek çizilir
+    if (info.object?.insertPath || info.object?.rotate) return; // bunlar tıklanmaz, sürüklenir
     if (info.object?.vertexPath) { setVertex(info.object.vertexPath); setMode('move_vertex'); return; }
     setSelectedId(info.object?.id ?? null); setVertex(null); setMode('select');
   };
 
   // ── Sürükle-bırak: bina dikdörtgeni, serbest yol çizgisi, köşe ve nesne taşıma ─────────────────
   const drawing = mode.startsWith('add_') || mode.startsWith('replace_');
-  const dragPan = !(drawing || mode === 'move_feature' || hoverVertex || drag.current);
+  const dragPan = !((drawing && !polyDrawing) || mode === 'move_feature' || hoverVertex || drag.current);
   const coordOf = info => info.coordinate?.slice(0, 2) ?? null;
   const shift = (geometry, dx, dy) => {
     const move = c => typeof c[0] === 'number' ? [c[0] + dx, c[1] + dy] : c.map(move);
     return { ...geometry, coordinates: move(geometry.coordinates) };
+  };
+  const removeCorner = () => {
+    const next = vertex && selected && removeVertex(selected.geometry, vertex);
+    if (!next) { setError('Bu köşe silinirse geriye geçerli bir biçim kalmıyor.'); return; }
+    patchSelected({}, next); setVertex(null); setMode('select');
   };
   const withVertex = (geometry, path, c) => {
     const next = structuredClone(geometry);
@@ -173,17 +207,23 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
   };
 
   const onDragStart = (info, event) => {
+    if (event?.rightButton || polyDrawing) return; // sağ tuş haritayı döndürür
     const { c, x, y } = pressPoint(info, event);
     if (!c) return;
-    if (drawing) { drag.current = { kind: 'draw', start: c, sx: x, sy: y, path: [c] }; setPoints([c]); return; }
+    if (drawing) { drag.current = { kind: 'draw', start: c, sx: x, sy: y, path: [c], bearing: info.viewport?.bearing ?? 0 }; setPoints([c]); return; }
     if (mode === 'move_feature' && selected) { drag.current = { kind: 'move', start: c }; return; }
-    const vertexPath = info.object?.vertexPath ?? pressedVertex.current;
-    if (mode === 'select' && selected && vertexPath) {
+    const handle = isHandle(info.object) ? info.object : pressedVertex.current;
+    if (mode !== 'select' || !selected || !handle) return;
+    if (handle.rotate) { const pivot = pivotOf(selected.geometry); drag.current = { kind: 'rotate', pivot, from: angleAt(pivot, c) }; return; }
+    // Kenar ortasından tutulursa oraya yeni köşe konur ve o köşe sürüklenir
+    const vertexPath = handle.vertexPath ?? handle.insertPath;
+    const base = handle.insertPath ? insertVertex(selected.geometry, vertexPath, handle.position) : selected.geometry;
+    {
       // Köşe, tutulduğu noktadan taşınır: köşe merkezi ile basılan nokta arasındaki fark korunur (köşe imlece sıçramaz)
-      let ring = selected.geometry.coordinates;
+      let ring = base.coordinates;
       for (const i of vertexPath.slice(0, -1)) ring = ring[i];
       const orig = ring[vertexPath.at(-1)];
-      drag.current = { kind: 'vertex', path: vertexPath, grab: orig ? [orig[0] - c[0], orig[1] - c[1]] : [0, 0] };
+      drag.current = { kind: 'vertex', base, path: vertexPath, grab: orig ? [orig[0] - c[0], orig[1] - c[1]] : [0, 0] };
     }
   };
 
@@ -191,11 +231,12 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
     const d = drag.current, c = coordOf(info);
     if (!d || !c) return;
     if (d.kind === 'draw') {
-      if (mode.endsWith('building')) { d.end = c; setPoints(rectangleRing(d.start, c).slice(0, -1)); return; }
+      if (mode.endsWith('building')) { d.end = c; setPoints(boxRing(d.start, c, d.bearing).slice(0, -1)); return; }
       if (Math.hypot(info.x - d.sx, info.y - d.sy) < SAMPLE_PX) return; // çok sık örneklemeyi önle
       d.sx = info.x; d.sy = info.y; d.path.push(c); setPoints([...d.path]);
     } else if (d.kind === 'move') setDragPreview(shift(selected.geometry, c[0] - d.start[0], c[1] - d.start[1]));
-    else setDragPreview(withVertex(selected.geometry, d.path, [c[0] + d.grab[0], c[1] + d.grab[1]]));
+    else if (d.kind === 'rotate') setDragPreview(rotateGeometry(selected.geometry, d.pivot, angleAt(d.pivot, c) - d.from));
+    else setDragPreview(withVertex(d.base, d.path, [c[0] + d.grab[0], c[1] + d.grab[1]]));
   };
 
   const onDragEnd = info => {
@@ -204,9 +245,11 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
     if (!d) return;
     if (d.kind === 'draw') {
       if (mode.endsWith('building')) {
-        const ring = rectangleRing(d.start, c ?? d.end ?? d.start);
-        if (lineLengthM([ring[0], ring[1]]) < MIN_BUILDING_M || lineLengthM([ring[1], ring[2]]) < MIN_BUILDING_M) {
-          setPoints([]); setError('Bina çok küçük; basılı tutup daha geniş bir dikdörtgen sürükleyin.'); return;
+        // Tıklarken el biraz kaydıysa sürükleme değil, köşe sayılır
+        if (Math.hypot(info.x - d.sx, info.y - d.sy) < CLOSE_PX) { setPoints([d.start]); return; }
+        const end = c ?? d.end ?? d.start, ring = boxRing(d.start, end, d.bearing);
+        if (Math.min(...boxSize(d.start, end, d.bearing)) < MIN_BUILDING_M) {
+          setPoints([]); setError('Bina çok küçük; basılı tutup daha geniş sürükleyin.'); return;
         }
         finishDrawing(ring.slice(0, -1)); return;
       }
@@ -217,17 +260,19 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
     }
     if (!c || !selected) return;
     if (d.kind === 'move') { patchSelected({}, shift(selected.geometry, c[0] - d.start[0], c[1] - d.start[1])); setMode('select'); }
-    else patchSelected({}, withVertex(selected.geometry, d.path, [c[0] + d.grab[0], c[1] + d.grab[1]]));
+    else if (d.kind === 'rotate') patchSelected({}, rotateGeometry(selected.geometry, d.pivot, angleAt(d.pivot, c) - d.from));
+    else patchSelected({}, withVertex(d.base, d.path, [c[0] + d.grab[0], c[1] + d.grab[1]]));
   };
 
   // Dokunmatik basış: köşe üstündeyse hover gibi davranır (haritayı kaydırma kapanır) ve köşe yolu saklanır;
   // sürükleme eşiği aşıldığında parmak köşeden uzaklaşmış olabileceğinden onDragStart bu yolu kullanır.
   const onMapPress = info => {
-    pressedVertex.current = info?.object?.vertexPath ?? null;
+    pressedVertex.current = isHandle(info?.object) ? info.object : null;
     setHoverVertex(!!pressedVertex.current);
   };
   const onMapHover = info => {
-    const over = !!info.object?.vertexPath;
+    if (polyDrawing) setCursorPoint(info.coordinate && points.length ? (points.length >= 3 && nearPx(info, points[0]) ? points[0] : squareUp(points, info.coordinate.slice(0, 2))) : null);
+    const over = isHandle(info.object);
     if (over !== hoverVertex && !drag.current) setHoverVertex(over);
   };
 
@@ -311,10 +356,11 @@ export default function useRegionWorkspace({ geoJson, setGeoJson, setRoadsGeoJso
   };
 
   return { region, regions, loadRegions, renameSaved, deleteSaved, name, setName: value => { setName(value); setDirty(true); }, dirty, busy, selected, selectedId,
-    mode, points, vertex, undoCount, openRegion, reset, onMapClick, saveNew, beginDrawing, finishDrawing: () => finishDrawing(),
+    mode, points, vertex, undoCount, openRegion, reset, onMapClick, saveNew, addRoad, beginDrawing, finishDrawing: () => finishDrawing(),
     onDragStart, onDrag, onDragEnd, onMapHover, onMapPress, dragPan, dragPreview,
-    cancelDrawing: () => { setMode('select'); setPoints([]); setVertex(null); },
-    removeLastPoint: () => setPoints(p => p.slice(0, -1)),
+    cancelDrawing: () => { setMode('select'); setPoints([]); setVertex(null); setCursorPoint(null); },
+    removeLastPoint: () => { setPoints(p => p.slice(0, -1)); setCursorPoint(null); },
+    polyDrawing, cursorPoint, removeCorner,
     patchSelected, removeSelected, undo, save, replaceCollection: change, select: id => { setSelectedId(id); setMode('select'); }, nextUnreviewed, focusFeature, exportData, restorePrevious,
     beginMove: () => { cancelAnalysis(); setMode('move_feature'); setPoints([]); },
     coverageReviewed, setCoverageReviewed: value => { cancelAnalysis(); setCoverageReviewed(value); setDirty(true); } };

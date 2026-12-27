@@ -101,7 +101,7 @@ Açılışta **İstanbul / Balat** bölgesi analiz edilir. Sol menüdeki 17 ekra
 | Araştırma | 10–13 | Kör referans çizimi, model ve eşik doğrulama, doğruluk analizi, geometri kontrolü |
 | Kayıtlar | 14–16 | Arşiv (internetsiz açma dahil), performans ölçümü, rapor ve dışa aktarma |
 
-- S1 (kapatılacak sokak) ve S2 (yeni yol) senaryo stüdyosunda kullanıcı tarafından kurulur; yeni yol haritaya serbest çizilir.
+- S1 (kapatılacak sokak) ve S2 (yeni yol) "Harita ve yol düzenleme" ekranında kullanıcı tarafından kurulur; yeni yol haritaya serbest çizilir.
 - Senaryonun etkisi seyahat süresi, akış, kuyruk uzunluğu ve taşan sokaklarla gösterilir.
 - Binalar kaynağa göre renklendirilir: mavi OSM, yeşil yapay zekâ, sarı elle çizilen.
 - Çizim hızı, trafik ekranındaki **500 araç FPS testi** ile ölçülür; sonuç performans ekranında saklanır.

@@ -26,8 +26,6 @@ import LoadPanel from '../app/LoadPanel';
 import ImpactPanel from '../app/ImpactPanel';
 import CompareStage from '../app/CompareStage';
 import IbbHourly from '../app/IbbHourly';
-import { flowPaint } from '../app/impact3d';
-import { flowChangeLayer } from '../app/flowLayer';
 import { nearestRoad } from '../app/streetTools';
 import { addClosure, closedIndexAt, fullScenario, removeClosure } from '../app/roadChanges';
 import { PHASE_WINDOW_S, phaseSegments } from '../app/phaseTimeline';
@@ -174,7 +172,7 @@ export default function Screen07TrafficSim() {
   const [dialog, setDialog] = useState(false);
   const [followId, setFollowId] = useState(null);
   const view = useSimView();
-  const { view3d, expanded, setExpanded, cameraCmd, leftDrag, heightScale, showTrails, showCongestion, showCharts, showLegend, editingJunctions, setEditingJunctions } = view;
+  const { view3d, expanded, setExpanded, cameraCmd, heightScale, showTrails, showCongestion, showCharts, showLegend, editingJunctions, setEditingJunctions } = view;
   const [selectedJunctionKey, setSelectedJunctionKey] = useState(null);
   const smooth = useSmoothVehicles(sim.frame, { smooth: true, trailLength: 8 });
   // Haritaya her karede aynı ağ nesnesi gitsin; yeni nesne yol ağını baştan hazırlatır
@@ -258,7 +256,6 @@ export default function Screen07TrafficSim() {
   const [comparing, setComparing] = useState(false);
   const [closing, setClosing] = useState(false);
   const [impactLevel, setImpactLevel] = useState('medium');
-  const [showDiff, setShowDiff] = useState(true);
   const [pickedStreet, setPickedStreet] = useState(null);
   // Kayıtlı deney açıldıysa Etki sekmesi, istendiyse yan yana görünüm açık gelir
   const { compareRequest, setCompareRequest } = ws;
@@ -272,10 +269,7 @@ export default function Screen07TrafficSim() {
     const dy = 30 / 111320, dx = dy / Math.cos(b.south * Math.PI / 180);
     return { west: b.west - dx, east: b.east + dx, south: b.south - dy, north: b.north + dy };
   }, [changeHighlight]);
-  const flows = study.fresh?.flows?.[impactLevel];
-  // deck.gl katmanı tek haritaya aittir: tek harita ↔ yan yana geçişinde yeniden kurulur (compareOn bağımlılığı bu yüzden)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const diffLayers = useMemo(() => (showDiff && flows ? (view3d ? flowPaint(flows, pickedStreet) : flowChangeLayer(flows)) : []), [showDiff, flows, view3d, pickedStreet, compareOn]);
+  // Trafiği değişen sokaklar burada boyanmaz; Harita ve yol düzenleme ekranında gösterilir
   const setCompare = on => { if (on) { sim.pause(); setFollowId(null); setGuiding(false); } setComparing(on); };
   const closeStreet = info => {
     const road = info.coordinate && nearestRoad(ws.simRoads, info.coordinate);
@@ -411,16 +405,16 @@ export default function Screen07TrafficSim() {
       </Stats>}
       <div className="gs-cols sim">
         <div>
-          {compareOn && <CompareStage key={target} ws={ws} settings={s} target={target} highlight={changeHighlight} bounds={changeBounds} view={view} extraAfter={diffLayers} onClose={() => setCompare(false)} toolbar={<SimToolbar view={view} compare />} />}
+          {compareOn && <CompareStage key={target} ws={ws} settings={s} target={target} highlight={changeHighlight} bounds={changeBounds} view={view} onClose={() => setCompare(false)} toolbar={<SimToolbar view={view} compare />} />}
           {!compareOn && <>
           <div className={expanded ? 'gs-stage expanded' : 'gs-stage'}>
           <SimToolbar view={view} showJunctions={!research && s.junctionControl === 'rules'} />
           <RealDataBar s={s} sim={sim} live={live} research={research} place={place} />
           <div className="gs-mapframe sim">
             <GeoMap variant="traffic" refitKey={expanded} area={ws.transfer?.marginM ? ws.transfer.ring : undefined} buildings={ws.simBuildings} roads={ws.simRoads} highlight={highlight} pickable={false}
-              vehicles={['playing', 'paused'].includes(sim.status) || t > 0 ? smooth.frame : sim.frame} view3d={view3d} cameraCmd={cameraCmd} heightScale={heightScale} leftDrag={leftDrag} trails={showTrails ? smooth.trails : null} network={mapNetwork}
+              vehicles={['playing', 'paused'].includes(sim.status) || t > 0 ? smooth.frame : sim.frame} view3d={view3d} cameraCmd={cameraCmd} heightScale={heightScale} trails={showTrails ? smooth.trails : null} network={mapNetwork}
               lightMode={view.lightMode} lightHour={s.ibbHour ?? null} carColors={view.carColors} photoGround={view.groundMode === 'photo'}
-              captureRef={captureRef} followId={followId} onFollowEnd={endFollow} overlayLayers={overlayLayers} extraLayers={s.scenario === 'S0' ? undefined : diffLayers} cursor={guiding || closing ? 'crosshair' : editingJunctions ? 'pointer' : undefined}
+              captureRef={captureRef} followId={followId} onFollowEnd={endFollow} overlayLayers={overlayLayers} cursor={guiding || closing ? 'crosshair' : editingJunctions ? 'pointer' : undefined}
               editingJunctions={!research && s.junctionControl === 'rules' && editingJunctions} selectedJunctionKey={selectedJunctionKey}
               onClick={info => {
                 if (closing) { closeStreet(info); return; }
@@ -435,7 +429,7 @@ export default function Screen07TrafficSim() {
                 <Pill tone={inWarmup ? 'amber' : undefined}>{running && <i className="gs-livedot" />}{inWarmup ? 'Isınma' : finished ? 'Tamamlandı' : 'Ölçüm'} · {fmt.clock(t)} / {fmt.clock(total)}</Pill>
                 <span>{ws.transfer ? `${ws.transfer.id} sınırı${ws.transfer.marginM ? ` + ${ws.transfer.marginM} m bağlantı yolu` : ''}` : 'Tüm alan'} · {s.scenario}</span>
               </div>
-              <div className="gs-maptip" key={`${view3d}${leftDrag}`}>{view3d ? (leftDrag === 'rotate' ? 'Sol sürükle: döndür ve eğ · Sağ sürükle: kaydır · Tekerlek: yakınlaş' : 'Sol sürükle: kaydır · Sağ sürükle: döndür ve eğ · Tekerlek: yakınlaş') : 'Sol sürükle: kaydır · Sağ sürükle ya da ⟲ ⟳: döndür · Tekerlek: yakınlaş'}</div>
+              <div className="gs-maptip" key={String(view3d)}>{view3d ? 'Tekerlek: yakınlaş / uzaklaş · Sol sürükle: kaydır · Sağ sürükle: döndür ve eğ' : 'Tekerlek: yakınlaş / uzaklaş · Sol sürükle: kaydır · Sağ sürükle: döndür'}</div>
               {showCharts && (t > 0 || running) && <LiveCharts live={live} frame={sim.frame} />}
               {showLegend && <div className="gs-densitylegend vehicles">
                 <b>Yolda (dur çizgisinden geriye)</b>
@@ -559,7 +553,7 @@ export default function Screen07TrafficSim() {
           </div>
           <div hidden={sideTab !== 'impact'}>
             <ImpactPanel ws={ws} target={target} info={change} study={study} comparing={compareOn} onCompare={setCompare} closing={closing} onClosing={on => { setClosing(on); if (on) setComparing(false); }} onChanged={onChanged} scenarios={scenarios}
-              level={impactLevel} setLevel={setImpactLevel} showDiff={showDiff} setShowDiff={setShowDiff} selected={pickedStreet} setSelected={setPickedStreet}
+              level={impactLevel} setLevel={setImpactLevel} selected={pickedStreet} setSelected={setPickedStreet}
               flyTo={b => { if (b) { setFollowId(null); view.turn({ bounds: b }); } }} />
           </div>
           <div hidden={sideTab !== 'settings'}>

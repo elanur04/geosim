@@ -117,11 +117,11 @@ export default function Screen09Experiments() {
           <Detail label="Süre / koşu">{WARMUP_S} + {MEASURE_S} sn</Detail>
           <Detail label="Sabit tohum sayısı">{SEEDS.length}</Detail>
           <Detail label="Talep düzeyleri">{Object.values(STUDY_DENSITIES).map(v => fmt.dec(v, 3)).join(' / ')}</Detail>
-          <Detail label="S1 / S2 geometrisi">{`${ws.sim.report?.scenarios?.S1 ? 'S1 seçildi' : 'S1 seçilmedi'} · ${ws.sim.report?.scenarios?.S2 ? 'S2 çizildi' : 'S2 çizilmedi'} (06 Senaryo ekranında)`}</Detail>
+          <Detail label="S1 / S2 geometrisi">{`${ws.sim.report?.scenarios?.S1 ? 'S1 seçildi' : 'S1 seçilmedi'} · ${ws.sim.report?.scenarios?.S2 ? 'S2 çizildi' : 'S2 çizilmedi'} (Harita ve yol düzenleme ekranında)`}</Detail>
           {!scientific && <Note tone="warning">{ws.scientificIssues?.[0] ?? 'Bilimsel deney için özgün OSM ve tam arşiv gerekli.'} Keşifsel koşu için "Keşifsel · pencere dışı" seçebilirsiniz.</Note>}
           {missing.length > 0 && (
             <Note tone="warning">{missing.join(' ve ')} kurulmadı, bu haliyle koşulmaz. 90 koşunun tamamı için Senaryo ekranında {[missing.includes('S1') && 'bir sokak kapatın', missing.includes('S2') && 'yeni yol çizin'].filter(Boolean).join(' ve ')}.
-              <Button small onClick={() => ws.setScreen(6)}>Senaryo ekranını aç</Button></Note>
+              <Button small onClick={() => ws.setScreen(6)}>Yol değişikliği ekranını aç</Button></Note>
           )}
           <div className="gs-buttonrow">
             <Button onClick={savePlan}>Deney planını kaydet</Button>

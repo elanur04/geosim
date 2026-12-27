@@ -22,6 +22,28 @@ export function nearestLine(roads, lonLat, limit = Infinity) {
 // 3B görünümde tıklanan yer noktasına en yakın araç yolu (limit metre içinde)
 export const nearestRoad = (roads, lonLat, limit = 14) => nearestLine(roads.filter(f => isDrivable(f.properties ?? {})), lonLat, limit)?.road ?? null;
 
+// Haritaya eklenen eksik yolun iki ucu, limit metre içindeki sokağın tam üstüne taşınır; yoksa ağ bağlantıyı görmez.
+// joined: kaç ucun bir sokağa bağlandığı (0–2)
+export function snapEnds(path, roads, limit = 14) {
+  const drivable = roads.filter(f => isDrivable(f.properties ?? {}));
+  let joined = 0;
+  const snap = p => {
+    const hit = nearestLine(drivable, p, limit);
+    if (!hit) return p;
+    const xy = local(p), kx = R * Math.cos(p[1] * Math.PI / 180), c = hit.road.geometry.coordinates;
+    let best = null;
+    for (let i = 1; i < c.length; i++) {
+      const [ax, ay] = xy(c[i - 1]), [bx, by] = xy(c[i]), dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
+      const t = len ? Math.min(1, Math.max(0, -(ax * dx + ay * dy) / len)) : 0, x = ax + dx * t, y = ay + dy * t, d = Math.hypot(x, y);
+      if (!best || d < best.d) best = { d, x, y };
+    }
+    joined++;
+    return [p[0] + best.x / kx, p[1] + best.y / R];
+  };
+  const out = path.map((p, i) => (i === 0 || i === path.length - 1 ? snap(p) : p));
+  return { path: out, joined };
+}
+
 // Yeni yolun mevcut yollara OVERLAP_M'den yakın giden payı (0–1). Uçlar zaten bir sokağa bağlandığından ilk ve son
 // OVERLAP_M sayılmaz; yol boyunca 4 m'de bir örnek alınır.
 export function overlapShare(path, roads) {

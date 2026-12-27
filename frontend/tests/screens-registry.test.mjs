@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { NAV_GROUPS, SCREENS, SCREEN_COUNT, crumbOf } from '../src/app/screens.js';
 
 test('ekran kaydı: menüdeki her ekranın simgesi, adı, başlığı ve açıklaması var', () => {
-  const ids = NAV_GROUPS.flatMap(g => g.items);
+  const tabs = Object.keys(SCREENS).map(Number).filter(id => SCREENS[id].tabOf); // sekme olan ekranın menüde ayrı yeri yoktur
+  const ids = [...NAV_GROUPS.flatMap(g => g.items), ...tabs];
+  for (const id of tabs) assert.ok(NAV_GROUPS.some(g => g.items.includes(SCREENS[id].tabOf)), `sekme ${id} menüdeki bir ekrana bağlı`);
   assert.deepEqual([...ids].sort((a, b) => a - b), Array.from({ length: SCREEN_COUNT }, (_, i) => i + 1), 'her ekran tam bir kez menüde');
   for (const id of ids) {
     const s = SCREENS[id];
