@@ -16,7 +16,7 @@ import { SCREEN_COUNT } from './screens';
 import useExperimentBatch from '../simulation/useExperimentBatch';
 import {
   BACKEND_URL, INITIAL_VIEW, MAPBOX_TOKEN, HAS_MAPBOX, MODEL_PROVIDER, MODEL_CONFIDENCE, STUDY_DENSITIES,
-  buildingSource, withoutAiBuildings, formatApiDetail, friendlyError, getViewportBoundingBox, areaPlaceName,
+  buildingSource, originalOsmBuildings, withoutAiBuildings, formatApiDetail, friendlyError, getViewportBoundingBox, areaPlaceName,
 } from './constants';
 import { connectedAreaRoads } from './areaNetwork';
 import { clipCollectionToArea, polygonIssues, rectangleRing, ringBounds, squareRingKm } from './geometry';
@@ -413,7 +413,7 @@ export default function useGeoWorkspace() {
   }, [editor.mode, area, geoJson, transferArea, notify]);
 
   const simRoads = transfer?.roads ?? roads;
-  // Deneyin ana kolu önerideki gibi hibrit haritadır (YZ binaları dahil); arayüzdeki simülasyon, senaryo ve 3B görünüm
+  // Deneyin ana kolu yalnız özgün OSM binalarıdır, hibrit harita yan karşılaştırmadır; arayüzdeki simülasyon, senaryo ve 3B görünüm
   // ise yalnız OSM / Mapbox / elle çizilmiş binaları gösterir: yapay zekâ tespitleri (yanlış tespit riski) yansıtılmaz.
   const simBuildingsAll = transfer?.buildings ?? buildings;
   const simBuildings = useMemo(() => withoutAiBuildings(simBuildingsAll), [simBuildingsAll]);
@@ -443,9 +443,9 @@ export default function useGeoWorkspace() {
     setScreen(7);
     notify(`"${rec.name}" kendi haritasıyla simülasyona yüklendi.`);
   }, [simConfigure, restoreImpact, remember, setScreen, notify]);
-  const batch = useExperimentBatch('geosim.batch.main');
-  const floorsBatch = useExperimentBatch('geosim.batch.floors'); // S0 · tüm katlar = 1 duyarlılık kolu
-  const osmBatch = useExperimentBatch('geosim.batch.osm'); // S0 · yalnızca özgün OSM haritası kolu
+  const batch = useExperimentBatch('geosim.batch.main.osm'); // ana kol: özgün OSM. Eski 'geosim.batch.main' hibritti; karışmasın diye anahtar ayrı
+  const floorsBatch = useExperimentBatch('geosim.batch.floors.osm'); // S0 · tüm katlar = 1 duyarlılık kolu
+  const hybridBatch = useExperimentBatch('geosim.batch.hybrid'); // S0 · hibrit harita (OSM + Mapbox eki + YZ) karşılaştırma kolu
 
   // Bölge değiştiğinde önceki bölgeye ait seçim, aktarım, deney ve doğruluk sonuçlarını temizle (QA-01/02).
   // Aktarım kalırsa simülasyon yeni bölgede de eski bölgenin yollarını çalıştırır. regionEpoch: simülasyon ekranları yeniden kurulur.
@@ -460,7 +460,7 @@ export default function useGeoWorkspace() {
     setEvaluation(null);
     batch.clear();
     floorsBatch.clear();
-    osmBatch.clear();
+    hybridBatch.clear();
   };
 
   // Açık kayıtlı alandan yeni bir alan kaydedilince de aktarım düşer
@@ -472,7 +472,7 @@ export default function useGeoWorkspace() {
       setEvaluation(null);
       batch.clear();
       floorsBatch.clear();
-      osmBatch.clear();
+      hybridBatch.clear();
     }
     prevRegionIdRef.current = nextId;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -506,11 +506,13 @@ export default function useGeoWorkspace() {
       notify(`Bilimsel deney başlatılamadı: ${scientificIssues[0]}`, 'error');
       return false;
     }
-    // Yalnızca özgün OSM kolu (QA-13): Mapbox ekleri ve YZ binaları ayıklanır
-    const armBuildings = target === 'osm'
-      ? simBuildingsAll.filter(b => b.properties?.source === 'osm' && b.properties?.geometry_source !== 'mapbox_vector' && !b.properties?.osm_fallback)
-      : simBuildingsAll;
-    const arm = target === 'floors' ? 'floors_one' : target === 'osm' ? 'osm_only' : 'main';
+    // Ana kol ve kat = 1 kolu yalnız özgün OSM binalarıyla; hibrit kol bütün binalarla koşar (run-experiment.mjs ile aynı)
+    const armBuildings = target === 'hybrid' ? simBuildingsAll : originalOsmBuildings(simBuildingsAll);
+    if (!armBuildings.length) {
+      notify(target === 'hybrid' ? 'Bu alanda bina yok; deney başlatılmadı.' : 'Bu alanda özgün OSM binası yok; ana deney başlatılmadı. OSM verisi olan bir alan seçin.', 'error');
+      return false;
+    }
+    const arm = target === 'floors' ? 'floors_one' : target === 'hybrid' ? 'hybrid' : 'main';
     // Bilimsel koşu her zaman araştırma profiliyle; canlı ekrandaki seçim ana deneyi değiştiremez
     const profile = requestedScientific ? 'research' : sim.settings.profile;
     const model = applyProfile({
@@ -518,7 +520,7 @@ export default function useGeoWorkspace() {
       signalPolicy: sim.settings.signalPolicy, signalMode: sim.settings.signalMode, signalCycle: sim.settings.signalCycle,
       protectedLeft: sim.settings.protectedLeft, signalOverrides: sim.settings.signalOverrides,
     });
-    const runner = target === 'floors' ? floorsBatch : target === 'osm' ? osmBatch : batch;
+    const runner = target === 'floors' ? floorsBatch : target === 'hybrid' ? hybridBatch : batch;
     const activeModel = readFrozenModel() ?? frozenModel;
     const snapshot = {
       arm,
@@ -558,7 +560,7 @@ export default function useGeoWorkspace() {
   }, [simRoads, simBuildingsAll, simBoundary, transfer, scientificEligible, scientificIssues, regionName, savedRegion, geoJson, frozenModel,
     sim.settings.floorsMode, sim.settings.closeWayId, sim.settings.closeAt, sim.settings.connector, sim.settings.closureRank, sim.settings.connectorRank, sim.settings.routing, sim.settings.laneMode, sim.settings.junctionControl, sim.settings.profile,
     sim.settings.signalPolicy, sim.settings.signalMode, sim.settings.signalCycle, sim.settings.protectedLeft, sim.settings.signalOverrides,
-    batch, floorsBatch, osmBatch, notify]);
+    batch, floorsBatch, hybridBatch, notify]);
 
   return {
     screen, setScreen, setNavigationGuard, regionEpoch, mapRevision: transfer ? transfer.revision : savedRegion?.revision ?? null, viewState, setViewState, basemap, setBasemap,
@@ -567,6 +569,6 @@ export default function useGeoWorkspace() {
     analysisLog, backendOnline, evaluation, setEvaluation, frozenModel, setFrozenModel, alignOsmOffset, setAlignOsmOffset, analyze, openArchive, fetchRoads, searchLocations, editor,
     selectionDraft, setSelectionDraft, selectionActive, startSelection, cancelSelection, commitArea, selectView, selectSquareKm,
     area, setArea, areaContent, transfer, setTransfer, transferStale, transferArea, transferEditorMap, canSyncMap, mapEditsPending, syncMapEdits, saveArea,
-    sim, simRoads, simBuildings, simBoundary, impactStudy, experiments, openExperiment, compareRequest, setCompareRequest, batch, floorsBatch, osmBatch, scientificEligible, scientificIssues, startBatch,
+    sim, simRoads, simBuildings, simBoundary, impactStudy, experiments, openExperiment, compareRequest, setCompareRequest, batch, floorsBatch, hybridBatch, scientificEligible, scientificIssues, startBatch,
   };
 }

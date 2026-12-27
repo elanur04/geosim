@@ -9,11 +9,11 @@ const SCEN = ['S0', 'S1', 'S2'], DENS = ['low', 'medium', 'high'];
 
 export default function Screen09Experiments() {
   const ws = useWorkspace();
-  const { batch, floorsBatch, osmBatch } = ws;
+  const { batch, floorsBatch, hybridBatch } = ws;
   const [windowName, setWindowName] = useState('T2 · bölge atanacak');
   const [inputs, setInputs] = useState('Tam arşiv gerekli');
   const running = batch.status === 'running';
-  const osmRunning = osmBatch.status === 'running';
+  const hybridRunning = hybridBatch.status === 'running';
   const floorsRunning = floorsBatch.status === 'running';
 
   const counts = useMemo(() => {
@@ -25,7 +25,7 @@ export default function Screen09Experiments() {
   const scientificModeRequested = !windowName.startsWith('Keşifsel') && inputs === 'Tam arşiv gerekli';
   const runMode = scientificModeRequested ? 'scientific' : 'exploratory';
   const blockedByScientific = scientificModeRequested && !scientific;
-  const totalDone = batch.runs.length + osmBatch.runs.length + floorsBatch.runs.length;
+  const totalDone = batch.runs.length + hybridBatch.runs.length + floorsBatch.runs.length;
 
   const queue = useMemo(() => {
     const done = new Set(batch.runs.map(r => `${r.scenario}|${r.density}|${r.seed}`));
@@ -33,10 +33,10 @@ export default function Screen09Experiments() {
     const pending = [];
     for (const s of SCEN) for (const d of DENS) for (const seed of SEEDS) if (!done.has(`${s}|${d}|${seed}`) && pending.length < 3) pending.push({ kol: `Ana / ${s}`, d, seed });
     pending.forEach((p, i) => rows.push({ id: batch.runs.length + i + 1, ...p, st: i === 0 && running ? 'running' : 'wait' }));
-    if (osmBatch.runs.length || osmRunning) rows.push({ id: 'O', kol: 'Yalnız OSM / S0', d: 'low', seed: `${osmBatch.runs.length}/30`, st: osmRunning ? 'running' : osmBatch.status === 'done' ? 'done' : 'wait', travel: null });
+    if (hybridBatch.runs.length || hybridRunning) rows.push({ id: 'O', kol: 'Hibrit / S0', d: 'low', seed: `${hybridBatch.runs.length}/30`, st: hybridRunning ? 'running' : hybridBatch.status === 'done' ? 'done' : 'wait', travel: null });
     if (floorsBatch.runs.length || floorsRunning) rows.push({ id: 'K', kol: 'Kat=1 / S0', d: 'low', seed: `${floorsBatch.runs.length}/30`, st: floorsRunning ? 'running' : floorsBatch.status === 'done' ? 'done' : 'wait', travel: null });
     return rows;
-  }, [batch.runs, running, osmBatch.runs.length, osmBatch.status, osmRunning, floorsBatch.runs.length, floorsBatch.status, floorsRunning]);
+  }, [batch.runs, running, hybridBatch.runs.length, hybridBatch.status, hybridRunning, floorsBatch.runs.length, floorsBatch.status, floorsRunning]);
 
   // Simülasyon hazırsa, kullanıcının kurmadığı senaryolar koşulmayacak; bunu açıkça göster
   const built = ws.sim.report?.scenarios;
@@ -49,15 +49,15 @@ export default function Screen09Experiments() {
       : ws.sim.settings.closeWayId ?? 'tanımlanmadı (S1 koşulmaz)',
     connector_choice: linksOf(ws.sim.settings).length ? linksOf(ws.sim.settings).map((c, i) => { const x = built?.S2?.connector?.items?.find(y => y.index === i); return { chosen_by: 'kullanıcı', from: x?.fromLonLat ?? c.fromLonLat, to: x?.toLonLat ?? c.toLonLat, via: c.via ?? [], built: !!x }; })
       : 'tanımlanmadı (S2 koşulmaz)',
-    arms: { main: 90, osm_only_S0: 30, floors_one_S0: 30 },
+    arms: { main: 90, hybrid_S0: 30, floors_one_S0: 30 }, main_source: 'original_osm',
   }, null, 2), 'application/json');
 
   return (
     <>
       <Stats>
-        <Stat label="Ana deney" value={`${batch.runs.length} / 90 koşu`} hint="3 senaryo × 3 yoğunluk × 10 tohum" />
-        <Stat label="Harita kaynağı" value={`${osmBatch.runs.length} / 30 koşu`} hint="S0 · yalnızca özgün OSM haritası" />
-        <Stat label="Kat duyarlılığı" value={`${floorsBatch.runs.length} / 30 koşu`} hint="S0 · hibrit · tüm katlar = 1" />
+        <Stat label="Ana deney" value={`${batch.runs.length} / 90 koşu`} hint="Yalnız OSM binaları · 3 senaryo × 3 yoğunluk × 10 tohum" />
+        <Stat label="Harita kaynağı" value={`${hybridBatch.runs.length} / 30 koşu`} hint="S0 · karşılaştırma için hibrit harita (OSM + YZ)" />
+        <Stat label="Kat duyarlılığı" value={`${floorsBatch.runs.length} / 30 koşu`} hint="S0 · yalnız OSM · tüm katlar = 1" />
         <Stat label="Toplam plan" value={`${totalDone} / 150 koşu`} hint="Yük testi bu plana dahil değil" />
       </Stats>
       <div className="gs-cols wide">
@@ -125,9 +125,9 @@ export default function Screen09Experiments() {
           )}
           <div className="gs-buttonrow">
             <Button onClick={savePlan}>Deney planını kaydet</Button>
-            <Button disabled={osmRunning || ws.simRoads.length < 2 || blockedByScientific}
-              onClick={() => ws.startBatch({ target: 'osm', scenarios: ['S0'], densities: STUDY_DENSITIES, seeds: SEEDS, mode: runMode, windowRole: windowName })}>
-              {osmRunning ? `OSM (${osmBatch.done}/30)…` : 'Yalnız OSM kolunu çalıştır'}
+            <Button disabled={hybridRunning || ws.simRoads.length < 2 || blockedByScientific}
+              onClick={() => ws.startBatch({ target: 'hybrid', scenarios: ['S0'], densities: STUDY_DENSITIES, seeds: SEEDS, mode: runMode, windowRole: windowName })}>
+              {hybridRunning ? `Hibrit (${hybridBatch.done}/30)…` : 'Hibrit kolunu çalıştır'}
             </Button>
             <Button disabled={floorsRunning || ws.simRoads.length < 2 || blockedByScientific}
               onClick={() => ws.startBatch({ target: 'floors', scenarios: ['S0'], floorsMode: 'one', densities: STUDY_DENSITIES, seeds: SEEDS, mode: runMode, windowRole: windowName })}>
@@ -138,7 +138,7 @@ export default function Screen09Experiments() {
                   {batch.runs.length ? 'Ana deneyi yeniden çalıştır' : 'Ana deneyi çalıştır'}
                 </Button>}
           </div>
-          <p className="gs-footnote">90 ana + 30 yalnızca özgün OSM + 30 kat=1 = 150 koşu ayrı kol kimlikleriyle saklanır ve yenilemede korunur.</p>
+          <p className="gs-footnote">90 ana (yalnız özgün OSM binaları) + 30 hibrit + 30 kat=1 = 150 koşu ayrı kol kimlikleriyle saklanır ve yenilemede korunur.</p>
         </Panel>
       </div>
     </>
