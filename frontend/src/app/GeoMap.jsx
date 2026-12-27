@@ -21,6 +21,9 @@ import { PROTOCOL, createTileLoader, nextMidnight, tilesLeft } from './mapboxTil
 import { TTL_MS } from './basemapMemory';
 import { ESRI_SATELLITE_STYLE, HAS_MAPBOX, MAPBOX_SATELLITE_STYLE, MAPBOX_TOKEN, ROAD_RGB, SOURCE_STYLES, roadClassLabel } from './constants';
 
+const WHEEL = { speed: 0.015, smooth: true }; // fare tekerleği: varsayılandan biraz hızlı ve süzülerek
+const NO_LAYERS = []; // sabit: varsayılan her çizimde yeni dizi olursa katmanlar boşuna yeniden kurulur
+
 // Mapbox karoları önbellekli ve tavanlı yükleyiciden geçer; harita, yükleyici kaydedildikten sonra kurulur
 const MAP_LIB = typeof window === 'undefined' ? undefined : import('maplibre-gl').then(m => {
   const lib = 'Map' in m ? m : m.default;
@@ -60,7 +63,7 @@ export function boundsOfFeatures(features) {
 
 export default function GeoMap({
   variant = 'satellite', buildings, roads, area, draft, fitBounds, interactive = true, onClick, onHover,
-  cursor, extraLayers = [], overlayLayers = [], vehicles, network, followId = null, onFollowEnd, highlight, selectedId, pickable = true, credit = true, compass = true,
+  cursor, extraLayers = NO_LAYERS, overlayLayers = NO_LAYERS, vehicles, network, followId = null, onFollowEnd, highlight, selectedId, pickable = true, credit = true, compass = true,
   view3d = false, trails = null,
   lightMode = 'auto', lightHour = null, // 3B ışık: LIGHT_MODES (daylight.js) ve 'auto' için günün saati
   carColors = 'speed', // araç rengi: 'speed' (hız sınıfı) ya da 'real' (boya rengi)
@@ -68,7 +71,6 @@ export default function GeoMap({
   captureRef = null, // verilirse captureRef.current() haritanın o anki görüntüsünü tuval olarak döndürür (ekran görüntüsü)
   cameraCmd = null, // { id, rotate } döndür (derece), { id, north: true }, { id, fit: true } alana sığdır ya da { id, bounds } o kutuya uç
   heightScale = 1, // 3B bina yüksekliği ölçeği (1 = gerçek / tahmini yükseklik)
-  leftDrag = 'rotate', // 3B'de sol sürükleme: 'rotate' (Sketchfab gibi döndür/eğ) ya da 'pan' (kaydır); sağ tuş her zaman ötekini yapar
   editingJunctions = false, selectedJunctionKey = null,
   refitKey = null, // değişince harita sınırlara yeniden sığdırılır (ör. tam ekrana geçince)
   syncView = null, // { view, setView } — iki harita aynı kamerayı paylaşır (öncesi/sonrası)
@@ -428,11 +430,10 @@ export default function GeoMap({
             if (followId != null && interactionState?.isPanning && interactionState.isDragging) onFollowEnd?.('drag');
             setViewState(next);
           } : undefined}
-          // 2B: sol sürükle kaydırır, sağ sürükle ya da Ctrl döndürür (eğim kilitli). 3B: sol sürükleme leftDrag'e göre
-          // döndürür/eğer (Sketchfab gibi) ya da kaydırır; sağ tuş ya da Ctrl öteki işi yapar (eğim en çok 80°).
-          // Tekerlek imlecin olduğu yere yakınlaşır, bırakınca kısa süzülme olur.
-          controller={interactive ? { doubleClickZoom: !onClick, dragRotate: true, touchRotate: true, dragPan,
-            ...(traffic ? (view3d ? { dragMode: leftDrag, inertia: 300, maxPitch: 80 } : { inertia: 300, maxPitch: 0, minPitch: 0 }) : {}) } : false}
+          // Bütün ekranlarda aynı: sol sürükle kaydırır, sağ sürükle (ya da Ctrl) döndürür; 3B'de eğer de (en çok 80°), 2B'de
+          // eğim kilitli. Tekerlek imlecin olduğu yere yumuşakça yakınlaşır / uzaklaşır.
+          controller={interactive ? { doubleClickZoom: !onClick, dragRotate: true, touchRotate: true, dragPan, dragMode: 'pan', scrollZoom: WHEEL,
+            ...(traffic ? { inertia: 300 } : {}), ...(view3d ? { maxPitch: 80 } : { maxPitch: 0, minPitch: 0 }) } : false}
           layers={layers}
           effects={effects}
           onClick={onClick}
@@ -457,7 +458,11 @@ export default function GeoMap({
         </div>
       )}
       {hover && <div className="gs-maptooltip" style={{ left: hover.x, top: hover.y }}>{hover.text}</div>}
-      {compass && <div className="gs-mapcompass" style={viewState.bearing ? { transform: `rotate(${-viewState.bearing}deg)` } : undefined}>N<br />↑</div>}
+      {/* Pusula: harita döndürülünce düğmeye dönüşür, tıklayınca kuzey yukarı gelir. compass="rotated": yalnız döndürülünce görünür */}
+      {compass && (viewState.bearing && interactive
+        ? <button type="button" className={`gs-mapcompass on ${compass === 'rotated' ? 'low' : ''}`} title="Kuzeye çevir" aria-label="Kuzeye çevir" style={{ transform: `rotate(${-viewState.bearing}deg)` }}
+            onClick={() => setViewState(prev => ({ ...prev, bearing: 0, transitionDuration: 450 }))}>N<br />↑</button>
+        : compass !== 'rotated' && <div className="gs-mapcompass" style={viewState.bearing ? { transform: `rotate(${-viewState.bearing}deg)` } : undefined}>N<br />↑</div>)}
       {credit && <div className="gs-mapcredit">{satellite || photo ? (onEsri ? 'Uydu © Esri, Maxar' : 'Uydu © Mapbox, Maxar') + ' · ' : ''}Bina/yol: OSM · Mapbox · YZ</div>}
       {children}
     </div>

@@ -6,7 +6,7 @@ run-experiment.mjs çıktısını (plan.json, runs.csv) okur; aynı klasöre ana
  - Betimsel: kol x senaryo x yoğunluk ortalaması, standart sapma, %95 güven aralığı, tamamlanma oranı
  - H2: tohum rastgele etkili karma model; senaryo x yoğunluk etkileşimi (dengeli tasarımda kesin F testi; olabilirlik oranı da yazılır)
  - Artıklar normal değilse öneri gereği: tohum eşli S1-S0 ve S2-S0 farkları, Wilcoxon ve tek yönlü Page eğilim testi
- - Harita kaynağı (yalnız OSM) ve kat = 1 kolları: ana S0 ile eşli, keşifsel
+ - Ana kol yalnız özgün OSM binalarıdır; harita kaynağı (hibrit) ve kat = 1 kolları: ana S0 ile eşli, keşifsel
 Bonferroni ailesi: 2 karşılaştırma x 3 yoğunluk x 2 ölçü = 12; Page için 2 karşılaştırma x 2 ölçü = 4.
 """
 import argparse
@@ -22,7 +22,7 @@ from scipy import optimize, stats
 ALPHA = .05
 DENSITIES = ['low', 'medium', 'high']
 METRICS = {'meanTravelTimeS': 'Ortalama seyahat süresi (sn)', 'meanSpeedKmh': 'Ortalama hız (km/sa)'}
-EXPECTED = {('main', 'S0'), ('main', 'S1'), ('main', 'S2'), ('osm_only', 'S0'), ('floors_one', 'S0')}
+EXPECTED = {('main', 'S0'), ('main', 'S1'), ('main', 'S2'), ('hybrid', 'S0'), ('floors_one', 'S0')}
 
 
 def load(directory):
@@ -188,7 +188,7 @@ def analyze(frame, seeds):
         result['decision_basis'] = 'mixed_model' if result['mixed_model']['residuals_normal'] else 'wilcoxon_page'
         out['metrics'][metric] = result
         out['exploratory_arms'][metric] = {arm: {d: paired(frame, metric, (arm, 'S0'), ('main', 'S0'), d, 12)[0] for d in DENSITIES}
-                                           for arm in ('osm_only', 'floors_one')}
+                                           for arm in ('hybrid', 'floors_one')}
     worst = min(r['completion_rate'] for r in out['descriptives'])
     out['cautions'] = []
     if worst < .8:
@@ -200,7 +200,7 @@ def analyze(frame, seeds):
     return out
 
 
-NAMES = {'low': 'Düşük', 'medium': 'Orta', 'high': 'Yüksek', 'main': 'Ana (hibrit)', 'osm_only': 'Yalnız OSM', 'floors_one': 'Kat = 1'}
+NAMES = {'low': 'Düşük', 'medium': 'Orta', 'high': 'Yüksek', 'main': 'Ana (OSM)', 'hybrid': 'Hibrit (OSM + YZ)', 'floors_one': 'Kat = 1'}
 
 
 def num(v, digits=2):

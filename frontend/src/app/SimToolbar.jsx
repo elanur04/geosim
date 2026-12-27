@@ -1,5 +1,5 @@
 import React from 'react';
-import { Maximize, Minimize, Move, Rotate3d, Scan } from 'lucide-react';
+import { Maximize, Minimize, Scan } from 'lucide-react';
 import { HEIGHT_SCALES } from './useSimView';
 import { LIGHT_MODES } from './daylight';
 import { HAS_MAPBOX } from './constants';
@@ -14,7 +14,7 @@ const Group = ({ children, ...rest }) => <div className="gs-maptoggle" {...rest}
 // Trafik haritasının görünüm çubuğu. `view`, useSimView'in döndürdüğü durum ve ayarlayıcılardır.
 // compare: önce / sonra görünümünde kendi grafikleri olduğundan Grafik ve Lejant düğmeleri gizlenir
 export default function SimToolbar({ view, showJunctions, compare = false }) {
-  const { view3d, setView3d, turn, leftDrag, setLeftDrag, heightScale, setHeightScale, expanded, setExpanded } = view;
+  const { view3d, setView3d, turn, heightScale, setHeightScale, expanded, setExpanded } = view;
   const { toggle } = view;
   return (
     <div className="gs-maptoolbar" role="toolbar" aria-label="Görünüm">
@@ -28,12 +28,6 @@ export default function SimToolbar({ view, showJunctions, compare = false }) {
         <button type="button" title="Sağa döndür (30°)" aria-label="Sağa döndür" onClick={() => turn({ rotate: 30 })}>⟳</button>
         <button type="button" title="Alana sığdır (F)" aria-label="Alana sığdır" onClick={() => turn({ fit: true })}><Scan size={13} /></button>
       </Group>
-      {view3d && (
-        <Group title="Sol fare tuşunun işi: döndür/eğ ya da kaydır. Sağ tuş öteki işi yapar.">
-          <Toggle on={leftDrag === 'rotate'} title="Sol tuş döndürür ve eğer" aria-label="Sol tuş: döndür" onClick={() => setLeftDrag('rotate')}><Rotate3d size={14} /></Toggle>
-          <Toggle on={leftDrag === 'pan'} title="Sol tuş kaydırır" aria-label="Sol tuş: kaydır" onClick={() => setLeftDrag('pan')}><Move size={14} /></Toggle>
-        </Group>
-      )}
       {view3d && (
         <select className="gs-input gs-toolselect" aria-label="Bina yüksekliği" title="Bina yüksekliği: kısaltınca yollar ve araçlar daha az örtülür" value={heightScale} onChange={e => setHeightScale(Number(e.target.value))}>
           {HEIGHT_SCALES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}

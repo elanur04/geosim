@@ -32,7 +32,7 @@ function LiveCard({ label, a, b, unit, digits = 0, lower }) {
   );
 }
 
-export default function CompareStage({ ws, settings, target, highlight, bounds, view, extraAfter, onClose, toolbar }) {
+export default function CompareStage({ ws, settings, target, highlight, bounds, view, onClose, toolbar }) {
   const cmp = useSimCompare({ settings, target, roads: ws.simRoads, buildings: ws.simBuildings, boundary: ws.simBoundary });
   const [camera, setCamera] = useState(null);
   const a = useSmoothVehicles(cmp.a.frame, { trailLength: 8 }), b = useSmoothVehicles(cmp.b.frame, { trailLength: 8 });
@@ -67,7 +67,7 @@ export default function CompareStage({ ws, settings, target, highlight, bounds, 
   }, [highlight]);
 
   const common = { variant: 'traffic', buildings: ws.simBuildings, roads: ws.simRoads, pickable: false, fitBounds: bounds, syncView: { view: camera, setView: setCamera },
-    view3d: view.view3d, heightScale: view.heightScale, leftDrag: view.leftDrag, lightMode: view.lightMode, lightHour: settings.ibbHour ?? null, carColors: view.carColors, photoGround: view.groundMode === 'photo' };
+    view3d: view.view3d, heightScale: view.heightScale, lightMode: view.lightMode, lightHour: settings.ibbHour ?? null, carColors: view.carColors, photoGround: view.groundMode === 'photo' };
   const running = status === 'playing';
   return (
     <div className={`gs-stage gs-compare${view.expanded ? ' expanded' : ''}`}>
@@ -79,7 +79,7 @@ export default function CompareStage({ ws, settings, target, highlight, bounds, 
           </GeoMap>
         </div>
         <div className="gs-mapframe sim">
-          <GeoMap {...common} highlight={highlight} extraLayers={extraAfter} vehicles={b.frame} network={netB} trails={view.showTrails ? b.trails : null}>
+          <GeoMap {...common} highlight={highlight} vehicles={b.frame} network={netB} trails={view.showTrails ? b.trails : null}>
             <div className="gs-sidelabel"><i style={{ background: AFTER_COLOR }} />SONRA <span>{CHANGE_STATE[target][1]} · {fmt.int(live[1]?.vehicles ?? 0)} araç</span></div>
             {status === 'building' && <div className="gs-mapempty">İki ağ kuruluyor…</div>}
             {status === 'error' && <div className="gs-mapempty"><div className="gs-note error">{cmp.error}</div></div>}

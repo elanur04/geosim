@@ -32,7 +32,7 @@ function Bars({ data }) {
 // Güven aralığı 0'ı içeriyorsa fark tohumlar arası dalgalanmadan ayırt edilemiyor demektir; renk ve metin bunu söyler
 const isClear = diff => !!diff.ci95 && (diff.ci95[0] > 0 || diff.ci95[1] < 0);
 const effectTone = diff => (!isClear(diff) ? undefined : diff.mean > 0 ? 'amber' : 'green');
-const effectHint = (diff, code) => (!diff.n ? `${code} koşulmadı · 06 Senaryo stüdyosunda kurun` : isClear(diff) ? "S0'a göre seyahat süresi · fark belirgin"
+const effectHint = (diff, code) => (!diff.n ? `${code} koşulmadı · Harita ve yol düzenleme ekranında kurun` : isClear(diff) ? "S0'a göre seyahat süresi · fark belirgin"
   : "S0'a göre seyahat süresi · belirgin fark yok");
 
 function Effect({ label, diff, scale }) {
@@ -121,7 +121,7 @@ export default function Screen08Comparison() {
         <Panel title={`S0'a göre fark · ${DENSITY_LABELS[effectDensity].toLocaleLowerCase('tr-TR')} yoğunluk`}>
           {d1.n > 0 && <Effect label="S1 − S0" diff={d1} scale={scale} />}
           {d2.n > 0 && <Effect label="S2 − S0" diff={d2} scale={scale} />}
-          {!d1.n && !d2.n && !running && <p className="gs-muted">Yalnız mevcut ağ (S0) koşuldu. Fark için Senaryo stüdyosunda bir sokak kapatın ya da yeni yol çizin.</p>}
+          {!d1.n && !d2.n && !running && <p className="gs-muted">Yalnız mevcut ağ (S0) koşuldu. Fark için Harita ve yol düzenleme ekranında bir sokak kapatın ya da yeni yol çizin.</p>}
           <Note>Eşleştirilmiş tohum farkı ve t dağılımıyla %95 güven aralığı. Model kalibre edilmemiştir; sonuçlar göreli senaryo karşılaştırması olarak yorumlanır.</Note>
         </Panel>
       </div>

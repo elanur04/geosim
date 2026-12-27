@@ -4,10 +4,10 @@ import {
   MapPinned, PenTool, PencilRuler, Route, ScanLine, Send, Shapes, Target,
 } from 'lucide-react';
 
-// Günlük kullanım 8 ekranla yürür; tezin deney ve doğruluk ekranları "Araştırma araçları" altında kapalı gelir (folded).
+// Günlük kullanım 7 ekranla yürür; tezin deney ve doğruluk ekranları "Araştırma araçları" altında kapalı gelir (folded).
 export const NAV_GROUPS = [
-  { title: 'Harita', crumb: 'Haritalama', items: [1, 2, 4] },
-  { title: 'Simülasyon', crumb: 'Simülasyon', items: [7, 6, 17, 8, 16] },
+  { title: 'Harita', crumb: 'Haritalama', items: [1, 2, 6] },
+  { title: 'Simülasyon', crumb: 'Simülasyon', items: [7, 17, 8, 16] },
   { title: 'Araştırma araçları', crumb: 'Araştırma', items: [3, 5, 9, 10, 11, 12, 13, 14, 15], folded: true },
 ];
 
@@ -15,9 +15,10 @@ export const SCREENS = {
   1: { icon: LayoutGrid, nav: 'Çalışma alanları', title: 'Çalışma alanları', subtitle: 'Bir bölge seçin. Haritalayın, düzenleyin ve etkisini test edin.' },
   2: { icon: MapPinned, nav: 'Harita & alan seçimi', title: 'Haritada alan seçimi', subtitle: 'Haritada sınırlandırdığınız alan ayrı bir simülasyon çalışma alanına taşınır.' },
   3: { icon: ScanLine, nav: 'Hibrit analiz', title: 'Bina tespiti & hibrit analiz', subtitle: 'Uydu görüntüsünden düzenlenebilir bina ve yol katmanlarına.' },
-  4: { icon: PencilRuler, nav: 'Harita düzenleyici', title: 'Harita düzenleyici', subtitle: 'Bina ve yol geometrilerini, özelliklerini ve talep girdilerini düzenleyin.' },
+  // 4, 6'nın "Haritayı düzelt" sekmesidir: menüde ayrı yeri yok (tabOf), adresi (#/04) çalışmaya devam eder
+  4: { icon: PencilRuler, tabOf: 6, nav: 'Harita ve yol düzenleme', title: 'Harita ve yol düzenleme', subtitle: 'Haritadaki bina ve yolları gerçeğe uygun hale getirin.' },
   5: { icon: Send, nav: 'Aktarım kontrolü', title: 'Simülasyona aktarım', subtitle: 'Seçili alanın sınırını, yol bağlantılarını ve aktarılacak sürümü kontrol edin.' },
-  6: { icon: Route, nav: 'Senaryo stüdyosu', title: 'Senaryo tasarım stüdyosu', subtitle: 'Aynı alan üzerinde mevcut ağ, yol kapatma ve yeni bağlantı alternatifleri.' },
+  6: { icon: Route, nav: 'Harita ve yol düzenleme', title: 'Harita ve yol düzenleme', subtitle: 'Sokak kapatın, yeni yol ekleyin ve trafiğe etkisini ölçün.' },
   7: { icon: CarFront, nav: 'Trafik simülasyonu', title: 'Trafik simülasyonu', subtitle: 'Seçilen alanda araçların hareketini ve ağın tepkisini inceleyin.' },
   8: { icon: ChartNoAxesCombined, nav: 'Karşılaştırma', title: 'Senaryo karşılaştırması', subtitle: 'Aynı talep ve eşleştirilmiş tohumlarla senaryoların göreli etkisi.' },
   9: { icon: FlaskConical, nav: 'Deney merkezi', title: 'Deney merkezi', subtitle: '90 ana koşu ve 60 duyarlılık koşusunu tek deney planında yönetin.' },
@@ -33,7 +34,9 @@ export const SCREENS = {
 export const SCREEN_COUNT = Object.keys(SCREENS).length;
 export const SAVED_SCREEN = 17;
 
-export const crumbOf = id => NAV_GROUPS.find(g => g.items.includes(id))?.crumb ?? '';
+// Ekranın menüdeki karşılığı (sekme ise bağlı olduğu ekran)
+export const navIdOf = id => SCREENS[id]?.tabOf ?? id;
+export const crumbOf = id => NAV_GROUPS.find(g => g.items.includes(navIdOf(id)))?.crumb ?? '';
 
 // Seçili çalışma alanını simüle eden ekranlar: alan değişince bu ekranlar yeni alanla baştan kurulur
 export const SIM_SCREENS = [6, 7, 8];

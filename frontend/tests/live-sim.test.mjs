@@ -101,3 +101,65 @@ test('gövdeler: canlı koşuda çakışma çok nadir ve kısa; kilitlenme yok',
   assert.ok(bad / n < 0.001, `${bad} çakışma / ${n} araç örneği`);
   assert.equal(s.stats.gridlock, false);
 });
+
+// Araçların doğduğu ve bittiği düğümler; her adımda ağa yeni giren / ağdan çıkan araçtan okunur
+const ends = (graph, until, each) => {
+  installLiveSim(Simulation);
+  const s = new Simulation(graph, graph.nodes.map(() => 5), opts); let last = new Map(); const born = [], gone = [];
+  while (s.t < until) {
+    s.step(); each?.(s);
+    const now = new Map(s.queues.flat(2).map(v => [v.id, v]));
+    for (const [id, v] of now) if (!last.has(id)) born.push(graph.nodes[graph.edges[v.route[0]].from]);
+    for (const [id, v] of last) if (!now.has(id)) gone.push(graph.nodes[graph.edges[v.route.at(-1)].to]);
+    last = now;
+  }
+  return { born, gone, s };
+};
+
+test('araç yolun ortasında belirmez: yalnız sınırdaki yol ucundan girer, iç sokaklar yine kullanılır', () => {
+  const { born, gone, s } = ends(area, 400);
+  assert.ok(born.length > 80 && gone.length > 60, `${born.length} giren, ${gone.length} çıkan`);
+  assert.ok(born.every(n => n.gateway?.entry) && gone.every(n => n.gateway?.exit));
+  assert.ok(s.stats.arrivals >= s.stats.entered);
+});
+
+test('tek girişli alan: araç girdiği yoldan geri çıkar', () => {
+  const { born, gone } = ends(buildRoadGraph([...roads, outer[0]], { boundary: RING(100) }), 400);
+  assert.ok(born.length > 20 && gone.length > 10, `${born.length} giren, ${gone.length} çıkan`);
+  assert.ok(born.every(n => n.gateway?.entry) && gone.every(n => n.gateway?.exit));
+});
+
+test('kullanıcının yönlendirdiği araç da son noktadan sonra sınırdan çıkar', () => {
+  const inner = area.nodes.findIndex(n => !n.gateway); let vid = null;
+  const { gone } = ends(area, 300, s => { if (vid == null && s.t > 60) for (const v of s.queues.flat(2)) if (s.guideVehicle(v.id, [inner]).ok) { vid = v.id; break; } });
+  assert.ok(vid != null && gone.every(n => n.gateway?.exit));
+});
+
+test('kısa kıvrımlı bağlantı: araç kavşağın ortasında kalmaz, gövdeler iç içe geçmez, akış durmaz', () => {
+  installLiveSim(Simulation);
+  // İki kavşak arası ~17 m; ana yol ve paralel sokak sınıra uzanır (Avcılar, Mimar Sinan Cad. × Şehit Şenol Ergun Sok. ölçüleri)
+  const r = (id, pts, nodes, extra = {}) => { const f = road(id, pts, nodes); Object.assign(f.properties, extra); return f; };
+  const main = { highway: 'tertiary' }, graph = buildRoadGraph([
+    r('m1', [[70, 206], [-26, 72], [-40, 51]], [1, 2, 3], main), r('m2', [[-40, 51], [-45, 40], [-51, 28], [-140, -110]], [3, 4, 5, 6], main),
+    r('link', [[-40, 51], [-45, 52], [-48, 51], [-52, 44]], [3, 7, 8, 9]),
+    r('p', [[-52, 44], [-116, -14], [-200, -90]], [9, 10, 11]), r('one', [[-185, 170], [-119, 112], [-52, 44]], [12, 13, 9], { oneway: 'yes' }),
+    r('t', [[-20, 210], [-119, 112], [-210, 15]], [14, 13, 15]),
+  ], { boundary: [at(-205, -115), at(75, -115), at(75, 215), at(-205, 215), at(-205, -115)] });
+  const pairs = new Set(), L = 4.4, W = 1.9; let done = 0;
+  for (const seed of [1, 2, 3]) {
+    const s = new Simulation(graph, graph.nodes.map(() => 5), { rate: 0.6, seed });
+    while (s.t < 900) {
+      s.step();
+      if (s.tick % 5) continue;
+      const { count, data } = s.positions(), off = s.lateralOffsets(), ids = s.vehicleIds();
+      const b = Array.from({ length: count }, (_, i) => { const c = Math.cos(data[i * 4 + 2]), q = Math.sin(data[i * 4 + 2]); return { x: data[i * 4] + q * off[i] - c * L / 2, y: data[i * 4 + 1] - c * off[i] - q * L / 2, c, q }; });
+      for (let i = 0; i < count; i++) for (let j = i + 1; j < count; j++) {
+        const A = b[i], B = b[j], dx = B.x - A.x, dy = B.y - A.y, C = Math.abs(A.c * B.c + A.q * B.q), S = Math.abs(A.c * B.q - A.q * B.c);
+        if ([A, B].every(o => Math.abs(dx * o.c + dy * o.q) < (L + L * C + W * S) / 2 - 0.3 && Math.abs(dy * o.c - dx * o.q) < (W + W * C + L * S) / 2 - 0.3)) pairs.add(`${seed}:${ids[i]}-${ids[j]}`);
+      }
+    }
+    assert.equal(s.stats.gridlock, false); done += s.stats.completedAll;
+  }
+  assert.ok(pairs.size <= 3, `${pairs.size} çakışan çift`);
+  assert.ok(done > 500, `${done} yolculuk bitti`);
+});

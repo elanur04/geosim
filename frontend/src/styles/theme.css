@@ -244,8 +244,23 @@
 @media (max-height: 860px) {
   .gs-stage:not(.expanded) .gs-livecharts { flex-direction: row; gap: 14px; padding: 6px 10px; bottom: 14px; }
 }
-/* Senaryo stüdyosu: harita ve etiketi ilk ekrana sığar */
-.gs[data-screen="6"] .gs-mapframe.tall { height: calc(100dvh - 388px); min-height: 400px; }
+/* Harita ve yol düzenleme: iki sekme; harita ve etiketi ilk ekrana sığar */
+.gs-edittabs { display: flex; gap: 8px; margin-bottom: 14px; border-bottom: 1px solid var(--gs-line-2); }
+.gs-edittabs button { display: grid; gap: 2px; text-align: left; padding: 9px 16px 10px; background: none; border: 0; border-bottom: 3px solid transparent; color: var(--gs-text-2); cursor: pointer; }
+.gs-edittabs b { font-size: 13.5px; font-weight: 600; }
+.gs-edittabs small { font-size: 11px; color: var(--gs-muted); }
+.gs-edittabs button:hover b, .gs-edittabs .active b { color: var(--gs-text); }
+.gs-edittabs .active { border-bottom-color: var(--gs-accent); }
+/* Trafik değişimi açıklaması dar durur: boyanan sokakların üstünü kapatmasın */
+.gs-flowlegend.small { width: 158px; }
+.gs-flowlegend.small summary { cursor: pointer; font-size: 10.5px; color: var(--gs-accent-text); }
+/* Yol çizerken: çubuk harita düğmelerinin yerine tek sıra gelir, yönerge hemen altında durur ve tıklamayı engellemez */
+.gs-drawbar.drawing { top: 16px; left: 16px; transform: none; max-width: calc(100% - 100px); padding: 5px; justify-content: flex-start; }
+.gs-drawhint { position: absolute; top: 66px; left: 16px; width: max-content; max-width: calc(100% - 32px); z-index: 4; padding: 6px 12px; border-radius: 8px; font-size: 12px; pointer-events: none; background: #124b3cf0; border: 1px solid var(--gs-accent-text); color: #b1f9df; }
+.gs-drawhint.warn { background: #4a1f1cf2; border-color: #ffb4a8; color: #ffd9d2; font-weight: 600; }
+.gs-roadkind { display: flex; gap: 4px; margin-right: 6px; }
+.gs-roadkind button[aria-checked="true"] { background: var(--gs-line-2); border-color: var(--gs-accent-text); color: var(--gs-accent-text); }
+.gs[data-screen="6"] .gs-mapframe.tall { height: calc(100dvh - 452px); min-height: 400px; }
 
 /* Harita üstündeki alan etiketi 3B çatıların üzerinde de okunur; 07'de bildirim oynatıcı çubuğunu örtmez. */
 .gs-mapoverlay > span:not(.gs-pill) { padding: 4px 10px; border-radius: 999px; background: #0b1426cc; color: var(--gs-text); }

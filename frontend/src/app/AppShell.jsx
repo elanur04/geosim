@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useWorkspace } from './WorkspaceContext';
-import { NAV_GROUPS, SCREENS, SCREEN_COUNT, SIM_SCREENS, crumbOf } from './screens';
+import { NAV_GROUPS, SCREENS, SCREEN_COUNT, SIM_SCREENS, crumbOf, navIdOf } from './screens';
 import { fmt } from './constants';
 import { loadPresets } from './presets';
 import { Button } from './ui';
@@ -82,7 +82,7 @@ function Sidebar() {
         return (
           <div className="gs-navgroup" key={g.title}>
             {g.folded ? <button type="button" className="gs-navfold" aria-expanded={open} title="Deney, doğruluk ve arşiv ekranları" onClick={toggle}>{title}<ChevronDown size={14} aria-hidden="true" /></button> : <h4>{title}</h4>}
-            {items.map(id => <NavButton key={id} id={id} active={screen === id} onSelect={setScreen} />)}
+            {items.map(id => <NavButton key={id} id={id} active={navIdOf(screen) === id} onSelect={setScreen} />)}
           </div>
         );
       })}

@@ -36,12 +36,16 @@ test('plan: 10 tohumla 150 koşu (90 + 30 + 30); alan kırpılır, kollar yalnı
   const setup = buildArms({ roads, buildings, ring });
   const list = planRuns(setup, SEEDS);
   const n = (arm) => list.filter((r) => r.arm === arm).length;
-  assert.deepEqual([list.length, n('main'), n('osm_only'), n('floors_one')], [150, 90, 30, 30]);
+  assert.deepEqual([list.length, n('main'), n('hybrid'), n('floors_one')], [150, 90, 30, 30]);
   assert.equal(new Set(list.map(runKey)).size, 150);
   assert.deepEqual(setup.area.buildings.map((b) => b.id), ['o1', 'm1', 'a1']);
   assert.equal(setup.area.clippedRoads, 1);
   assert.deepEqual(osmOnly(buildings).map((b) => b.id), ['o1', 'uzak']);
-  assert.deepEqual(setup.arms.map((a) => a.demand.buildings), [3, 1, 3]);
+  assert.deepEqual(setup.arms.map((a) => a.demand.buildings), [1, 3, 1]); // ana ve kat kolu yalnız OSM, yan kol hibrit
+  // Mapbox / yapay zekâ binaları ana kolun talebini ve S1 / S2 seçimini değiştirmez
+  const osmSetup = buildArms({ roads, buildings: osmOnly(buildings), ring });
+  assert.deepEqual(setup.arms[0].weights, osmSetup.arms[0].weights);
+  assert.deepEqual([setup.scenarios.S1.closure.id, setup.scenarios.S2.connector], [osmSetup.scenarios.S1.closure.id, osmSetup.scenarios.S2.connector]);
   assert.equal(setup.graph.report.entryGateways, 0); // araştırma profili: dış kapı yok
   const r = runOne(setup, { arm: 'main', scenario: 'S0', density: 'low', seed: SEEDS[0] });
   assert.deepEqual([r.routing, r.junctionControl, r.externalTripShare, r.reroutes], ['static', 'simple', 0, 0]);

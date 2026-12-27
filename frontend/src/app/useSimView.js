@@ -18,7 +18,6 @@ export default function useSimView() {
   const [view3d, setView3d] = useState(true);
   const [expanded, setExpanded] = useState(false);
   const [cameraCmd, setCameraCmd] = useState(null);
-  const [leftDrag, setLeftDrag] = useState('rotate'); // 3B'de sol tuşun işi: 'rotate' | 'pan'
   const [heightScale, setHeightScale] = useState(0.6); // kısaltınca yollar ve araçlar daha az örtülür
   const [showTrails, setShowTrails] = useState(true);
   const [showCongestion, setShowCongestion] = useState(true);
@@ -50,7 +49,7 @@ export default function useSimView() {
   }, [expanded]);
 
   return {
-    toggle, view3d, setView3d, expanded, setExpanded, cameraCmd, turn, leftDrag, setLeftDrag, heightScale, setHeightScale,
+    toggle, view3d, setView3d, expanded, setExpanded, cameraCmd, turn, heightScale, setHeightScale,
     showTrails, setShowTrails, showCongestion, setShowCongestion, showCharts, setShowCharts,
     showLegend, setShowLegend, editingJunctions, setEditingJunctions,
     lightMode, setLightMode, carColors, setCarColors, groundMode, setGroundMode,

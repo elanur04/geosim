@@ -1,4 +1,4 @@
-// Kapatma / yeni yol etki ölçümü (60 koşu): Senaryo stüdyosu ve Trafik simülasyonu ekranları aynı sonucu paylaşır.
+// Kapatma / yeni yol etki ölçümü (60 koşu): Harita ve yol düzenleme ve Trafik simülasyonu ekranları aynı sonucu paylaşır.
 import { useCallback, useMemo } from 'react';
 import useClosureImpact from '../simulation/useClosureImpact';
 import { SEEDS } from '../simulation/rng';

@@ -1,4 +1,4 @@
-// Ana trafik deneyi: 150 koşu (90 ana + 30 yalnız OSM + 30 kat = 1), araştırma profiliyle, tek komut.
+// Ana trafik deneyi: 150 koşu (90 ana [yalnız OSM] + 30 hibrit + 30 kat = 1), araştırma profiliyle, tek komut.
 //   node scripts/run-experiment.mjs --run ../backend/data/analysis_runs/<id> --out ../output/deney-t2 [--final] [--close way] [--close-rank 0-2] [--link-rank 0-2]
 //   node scripts/run-experiment.mjs --out ../output/deney-t2 --run ... --verify      örnek koşuları yeniden çalıştırıp karşılaştırır
 //   Deneme: --osm yollar.geojson [--hybrid binalar.geojson] --ring halka.json --seeds 2
@@ -19,6 +19,7 @@ import { DENSITIES, Simulation } from '../src/simulation/engine.js';
 import { IDM_DEFAULTS } from '../src/simulation/idm.js';
 import { SEEDS } from '../src/simulation/rng.js';
 import { clipCollectionToArea, ringBounds } from '../src/app/geometry.js';
+import { originalOsmBuildings } from '../src/app/buildingSource.js';
 import { runsToCsv } from '../src/app/batchStats.js';
 
 export const WARMUP_S = 60, MEASURE_S = 300;
@@ -35,24 +36,26 @@ export function codeHashes() {
   return out;
 }
 
-// Yalnız özgün OSM kolu: Mapbox ekleri ve yapay zekâ binaları ayıklanır (arayüzdeki kuralla aynı, QA-13)
-export const osmOnly = (buildings) => buildings.filter((b) => b.properties?.source === 'osm' && b.properties?.geometry_source !== 'mapbox_vector' && !b.properties?.osm_fallback);
+// Özgün OSM binaları (ana kol): arayüzdeki deneyle aynı kural
+export const osmOnly = originalOsmBuildings;
 
-// Deney kolları: ağ ve senaryolar ana kolda (hibrit, kat medyanı) bir kez belirlenir ve dondurulur.
+// Deney kolları: ağ ve senaryolar ana kolda (yalnız özgün OSM binaları, kat medyanı) bir kez belirlenir ve dondurulur.
+// Hibrit kol (OSM + Mapbox eki + yapay zekâ) yalnız S0'da koşulan duyarlılık karşılaştırmasıdır; ana sonucu etkilemez.
 // closureRank / connectorRank: S1 / S2 için önerilen ilk üç adaydan hangisi (0 = birinci)
 export function buildArms({ roads, buildings, ring, closeWayId, closureRank = 0, connectorRank = 0 }) {
   const area = clipCollectionToArea([...buildings, ...roads], ring);
   const graph = buildRoadGraph(area.roads, graphOptions({ profile: 'research' }));
   if (graph.nodes.length < 2) throw new Error('Sürülebilir yol ağı oluşturulamadı.');
   const weights = (list, floorsMode) => nodeWeights(graph, list, { floorsMode });
-  const main = weights(area.buildings, 'median'), osm = weights(osmOnly(area.buildings), 'median'), floors = weights(area.buildings, 'one');
-  const scenarios = buildScenarios(graph, main.weights, { closeWayId, closureRank, connectorRank, buildings: area.buildings, externalShare: RESEARCH_PROFILE.externalShare });
+  const osm = osmOnly(area.buildings);
+  const main = weights(osm, 'median'), hybrid = weights(area.buildings, 'median'), floors = weights(osm, 'one');
+  const scenarios = buildScenarios(graph, main.weights, { closeWayId, closureRank, connectorRank, buildings: osm, externalShare: RESEARCH_PROFILE.externalShare });
   const info = (d) => ({ ...d, weights: undefined });
   return {
     area, graph, scenarios,
     arms: [
       { arm: 'main', weights: main.weights, demand: info(main), scenarios: ['S0', 'S1', 'S2'] },
-      { arm: 'osm_only', weights: osm.weights, demand: info(osm), scenarios: ['S0'] },
+      { arm: 'hybrid', weights: hybrid.weights, demand: info(hybrid), scenarios: ['S0'] },
       { arm: 'floors_one', weights: floors.weights, demand: info(floors), scenarios: ['S0'] },
     ],
   };
@@ -137,7 +140,7 @@ function main() {
     roads: features(osmPath).filter((f) => f.properties?.type === 'road'), buildings: features(hybridPath).filter((f) => f.properties?.type === 'building') });
   const list = planRuns(setup, seeds);
   const plan = {
-    schema: 1, kind: args.final ? 'final' : 'pilot', window: ringBounds(ring), ring,
+    schema: 2, main_source: 'original_osm', kind: args.final ? 'final' : 'pilot', window: ringBounds(ring), ring,
     source: manifest && { run_id: manifest.id, model_id: manifest.model_id, confidence: manifest.request?.confidence, osm_timestamp: manifest.osm_timestamp, osm_layer_source: manifest.osm_layer_source },
     inputs: { osm_sha256: sha(readFileSync(osmPath)), hybrid_sha256: sha(readFileSync(hybridPath)) },
     code: codeHashes(), node: process.version,

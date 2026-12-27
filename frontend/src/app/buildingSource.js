@@ -10,3 +10,7 @@ export function buildingSource(properties) {
 export function withoutAiBuildings(list) {
   return (list ?? []).filter(b => (b.properties?._source ?? buildingSource(b.properties ?? {})) !== 'ai');
 }
+
+// Deneyin ana kolu: yalnız özgün OSM binaları; Mapbox ekleri, yapay zekâ ve elle çizilenler ayıklanır (QA-13).
+// Hem arayüzdeki deney hem scripts/run-experiment.mjs bu kuralı kullanır.
+export const originalOsmBuildings = (list) => list.filter((b) => b.properties?.source === 'osm' && b.properties?.geometry_source !== 'mapbox_vector' && !b.properties?.osm_fallback);

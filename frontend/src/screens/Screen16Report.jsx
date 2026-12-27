@@ -94,8 +94,9 @@ function buildManifest(ws) {
       demand: ws.batch.demand ?? ws.sim.report?.demand ?? null,
     },
     experiments: {
+      main_source: 'original_osm',
       main_runs: ws.batch.runs.length,
-      osm_only_runs: ws.osmBatch?.runs.length ?? 0,
+      hybrid_runs: ws.hybridBatch?.runs.length ?? 0,
       floors_one_runs: ws.floorsBatch.runs.length,
       started_at: ws.batch.startedAt,
       finished_at: ws.batch.finishedAt,
@@ -133,7 +134,7 @@ const diffText = d => `${signed(d.mean)} sn${d.ci95 ? ` (${signed(d.ci95[0])} �
 const ppText = (v, ci) => (Number.isFinite(v) ? `${signed(v)} puan${ci ? ` (%95 GA ${signed(ci[0])} … ${signed(ci[1])})` : ''}` : '—');
 
 function sensitivityHtml(ws) {
-  const arms = [['Yalnız OSM haritası', ws.osmBatch?.runs ?? []], ['Tüm binalarda kat = 1', ws.floorsBatch.runs]];
+  const arms = [['Hibrit harita (OSM + YZ)', ws.hybridBatch?.runs ?? []], ['Tüm binalarda kat = 1', ws.floorsBatch.runs]];
   return arms.map(([title, runs]) => {
     const rows = armComparison(ws.batch.runs, runs);
     const body = rows.length
@@ -153,7 +154,7 @@ function reportHtml(ws, include, kind) {
   if (include.accuracy) parts.push(`<h2>Doğruluk</h2>${m.evaluation ? `<table>${Object.entries(m.evaluation.methods).map(([k, v]) => row(`${k.toUpperCase()} F1`, `${(v.f1 * 100).toFixed(1)} (TP ${v.tp} / FP ${v.fp} / FN ${v.fn})`)).join('')}${row('Hibrit − OSM', ppText(m.evaluation.hybrid_minus_osm_f1_pp, m.evaluation.paired_ci95_pp))}${row('Hibrit − YZ', ppText(m.evaluation.hybrid_minus_ai_f1_pp, m.evaluation.paired_ci95_hybrid_minus_ai_pp))}</table>` : '<p>Bağımsız referansla ölçüm henüz yapılmadı.</p>'}`);
   if (include.scenarios) parts.push(`<h2>Senaryo karşılaştırması</h2>${ws.batch.runs.length ? `<table><tr><th>Senaryo</th><th>Seyahat (sn)</th><th>Hız (km/sa)</th><th>Tamamlanma</th><th>Koşu</th></tr>${Object.entries(sum).map(([k, s]) => `<tr><td>${k} · ${esc(SCENARIO_LABELS[k])}</td><td>${fmt.int(s.travel)}</td><td>${fmt.dec(s.speed, 1)}</td><td>${fmt.pct(s.completion)}</td><td>${s.n}</td></tr>`).join('')}</table>` : '<p>Deney koşusu yok.</p>'}`);
   if (include.scenarios) parts.push(`<h2>Senaryo öncesi ve sonrası</h2>${beforeAfterHtml(ws)}`);
-  if (include.sensitivity) parts.push(`<h2>Duyarlılık</h2>${sensitivityHtml(ws)}<p>Yoğunluk düzeyleri (araç/sn): ${esc(Object.entries(STUDY_DENSITIES).map(([k, v]) => `${DENSITY_LABELS[k]} ${v}`).join(' · '))}</p>`);
+  if (include.sensitivity) parts.push(`<h2>Duyarlılık</h2><p>Ana deney yalnız özgün OSM binalarıyla koşulur; aşağıdaki kollar onunla karşılaştırılır.</p>${sensitivityHtml(ws)}<p>Yoğunluk düzeyleri (araç/sn): ${esc(Object.entries(STUDY_DENSITIES).map(([k, v]) => `${DENSITY_LABELS[k]} ${v}`).join(' · '))}</p>`);
   if (include.repro) parts.push(`<h2>Tekrar üretim</h2><pre>${esc(JSON.stringify(m.simulation, null, 2))}</pre>`);
   parts.push('<p class="warn">Model saha verisiyle kalibre edilmemiştir; karşılaştırmalar göreli olarak yorumlanır. Kaynaklar, varsayımlar ve eksik veriler rapora eklenmiştir.</p>');
   return `<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>GeoSim raporu</title><style>
@@ -173,7 +174,7 @@ export default function Screen16Report() {
   const t = ws.transfer;
   const previewB = t?.buildings ?? ws.buildings, previewR = t?.roads ?? ws.roads;
   const runs = ws.batch.runs.length;
-  const sensitivityRuns = (ws.osmBatch?.runs?.length ?? 0) + ws.floorsBatch.runs.length;
+  const sensitivityRuns = (ws.hybridBatch?.runs?.length ?? 0) + ws.floorsBatch.runs.length;
   const totalRuns = runs + sensitivityRuns;
   const scenarios = useMemo(() => new Set(ws.batch.runs.map(r => r.scenario)).size || 3, [ws.batch.runs]);
 
@@ -186,7 +187,7 @@ export default function Screen16Report() {
   const exportCsv = () => {
     const allRuns = [
       ...ws.batch.runs.map(r => ({ arm: 'main', ...r })),
-      ...(ws.osmBatch?.runs ?? []).map(r => ({ arm: 'osm_only', ...r })),
+      ...(ws.hybridBatch?.runs ?? []).map(r => ({ arm: 'hybrid', ...r })),
       ...ws.floorsBatch.runs.map(r => ({ arm: 'floors_one', ...r })),
     ];
     if (!allRuns.length) { ws.notify('Henüz deney koşusu yok; Deney merkezinden çalıştırın.', 'error'); return; }

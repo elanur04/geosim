@@ -1,4 +1,4 @@
-// Ölçüm bitince: deneyi haritası ve sonucuyla kaydeder, raporunu açar (Trafik simülasyonu ve Senaryo stüdyosu)
+// Ölçüm bitince: deneyi haritası ve sonucuyla kaydeder, raporunu açar (Trafik simülasyonu ve Harita ve yol düzenleme)
 import React, { useState } from 'react';
 import { Button } from './ui';
 import { buildExperiment } from './experiments';

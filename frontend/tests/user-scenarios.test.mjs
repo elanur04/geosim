@@ -128,3 +128,21 @@ test('kavşağın yakınında bitirilen yol eskisi gibi kavşağa bağlanır; k�
   const cb = checkConnector(gb, at(1, 150), at(102, 152), { buildings: buildings() });
   assert.equal(cb.problem, 'far', 'köprünün ortası bölünmez; yakında başka sokak/kavşak yok');
 });
+
+test('eksik yol: elle çizilen yolun uçları sokağa oturur ve OSM düğümlü ağa gerçekten bağlanır', async () => {
+  const { snapEnds } = await import('../src/app/streetTools.js');
+  const { buildRoadGraph } = await import('../src/simulation/roadGraph.js');
+  const line = (id, coordinates, osm_nodes) => ({ type: 'Feature', id, geometry: { type: 'LineString', coordinates }, properties: { type: 'road', highway: 'residential', ...(osm_nodes ? { osm_nodes } : {}) } });
+  // U biçimli mahalle: iki paralel sokak (yaklaşık 110 m arayla) bir ucundan bağlı
+  const roads = [line('a', [[28, 41], [28.003, 41]], [1, 2]), line('b', [[28, 41.001], [28.003, 41.001]], [3, 4]), line('c', [[28, 41], [28, 41.001]], [1, 3])];
+  const drawn = [[28.002, 41.00004], [28.00203, 41.0005], [28.002, 41.00095]]; // iki uç da sokağa 4–6 m uzakta
+  const { path, joined } = snapEnds(drawn, roads);
+  assert.equal(joined, 2);
+  assert.deepEqual(path[1], drawn[1], 'aradaki noktalar değişmez');
+  const nodes = (extra) => buildRoadGraph([...roads, ...extra], { pruneToMainComponent: false }).nodes.length;
+  const degree3 = (p) => { const g = buildRoadGraph([...roads, line('yeni', p)], { pruneToMainComponent: false }); return g.out.filter((o) => o.length === 3).length; };
+  assert.ok(nodes([line('yeni', path)]) > nodes([]));
+  assert.equal(degree3(path), 2, 'iki yeni T kavşağı oluşur');
+  assert.equal(degree3(drawn), 0, 'uçlar oturtulmazsa ağa bağlanmaz');
+  assert.equal(snapEnds([[28.01, 41.01], [28.011, 41.01]], roads).joined, 0);
+});

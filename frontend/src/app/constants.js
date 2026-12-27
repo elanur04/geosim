@@ -34,7 +34,7 @@ export const ROAD_RGB = [255, 179, 92];
 export { HIGHWAY_TR, roadClassLabel } from './roadLabels.js';
 
 // Bina kaynağı (osm / manual / ai) ve YZ süzgeci: Vite'a bağlı olmayan modülde (düğüm testleri içe aktarabilsin)
-export { buildingSource, withoutAiBuildings } from './buildingSource.js';
+export { buildingSource, originalOsmBuildings, withoutAiBuildings } from './buildingSource.js';
 
 // Mapbox uydu görüntüsü, Styles API karoları üzerinden: 'mapbox://styles/mapbox/satellite-v9' stilinin kullandığı
 // Raster Tiles API (v4/mapbox.satellite) bu hesapta 429 ile reddediliyor, Styles API karoları aynı görüntüyü veriyor.

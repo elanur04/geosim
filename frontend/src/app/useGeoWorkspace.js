@@ -16,10 +16,10 @@ import { SCREEN_COUNT } from './screens';
 import useExperimentBatch from '../simulation/useExperimentBatch';
 import {
   BACKEND_URL, INITIAL_VIEW, MAPBOX_TOKEN, HAS_MAPBOX, MODEL_PROVIDER, MODEL_CONFIDENCE, STUDY_DENSITIES,
-  buildingSource, withoutAiBuildings, formatApiDetail, friendlyError, getViewportBoundingBox, areaPlaceName,
+  buildingSource, originalOsmBuildings, withoutAiBuildings, formatApiDetail, friendlyError, getViewportBoundingBox, areaPlaceName,
 } from './constants';
 import { connectedAreaRoads } from './areaNetwork';
-import { clipCollectionToArea, closeRing, polygonIssues, rectangleRing, ringBounds, squareRingKm } from './geometry';
+import { clipCollectionToArea, polygonIssues, rectangleRing, ringBounds, squareRingKm } from './geometry';
 import { loadArchivedRun } from './archiveLoad';
 import { placeNameAt } from './places';
 import { FIRST_WORKSPACE, loadLastWorkspace, saveLastWorkspace } from './lastWorkspace';
@@ -287,31 +287,17 @@ export default function useGeoWorkspace() {
   }, [geoJson, roadsGeoJson]);
 
   // ── Alan seçimi (A-01) ──
-  const [selectionTool, setSelectionTool] = useState('rectangle');
   const [selectionDraft, setSelectionDraft] = useState([]);
   const [selectionActive, setSelectionActive] = useState(false);
   const [area, setArea] = useState(null);
 
-  const startSelection = useCallback(tool => { setSelectionTool(tool); setSelectionDraft([]); setSelectionActive(true); }, []);
+  // Alan, haritada basılı tutup sürüklenerek seçilir; bırakınca seçim tamamlanır (Screen02AreaSelection)
+  const startSelection = useCallback(() => { setSelectionDraft([]); setSelectionActive(true); }, []);
   const cancelSelection = useCallback(() => { setSelectionDraft([]); setSelectionActive(false); }, []);
   const commitArea = useCallback((ring, kind) => {
     setArea({ id: 'A-01', kind, ring, createdAt: new Date().toISOString() });
     setSelectionDraft([]); setSelectionActive(false);
   }, []);
-  const selectionClick = useCallback(coordinate => {
-    if (!selectionActive || !coordinate) return false;
-    const pt = coordinate.slice(0, 2);
-    if (selectionTool === 'rectangle') {
-      if (!selectionDraft.length) setSelectionDraft([pt]);
-      else commitArea(rectangleRing(selectionDraft[0], pt), 'Dikdörtgen');
-    } else setSelectionDraft(d => [...d, pt]);
-    return true;
-  }, [selectionActive, selectionTool, selectionDraft, commitArea]);
-  const finishPolygon = useCallback(() => {
-    const ring = closeRing(selectionDraft);
-    if (!ring || selectionDraft.length < 3) { notify('Poligon için en az üç köşe seçin.', 'error'); return; }
-    commitArea(ring, 'Poligon');
-  }, [selectionDraft, commitArea, notify]);
   const selectView = useCallback(() => {
     // Görünen alanın ortasındaki kareyi seçer (hızlı başlangıç)
     const b = getViewportBoundingBox(viewState.latitude, viewState.longitude, viewState.zoom, 700, 700);
@@ -410,6 +396,13 @@ export default function useGeoWorkspace() {
     return false;
   }, [transfer, area, geoJson, roadsGeoJson, savedRegion?.id, savedRegion?.revision, hasEdits, editor.undoCount]);
 
+  // Aktarılan alan hâlâ haritadaki alansa, haritada yapılan düzeltme simülasyon kopyasına geçirilebilir
+  // (kayıtlı deneyden açılan harita kendi kopyasıdır, ona dokunulmaz)
+  const canSyncMap = !transfer || (!!area && transfer.ring === area.ring);
+  const mapEditsPending = !!transfer && canSyncMap && editor.mode === 'select' && !isAnalyzing && !isAiEnriching
+    && transfer.sourceGeoJson !== geoJson && (hasEdits || !!savedRegion || transfer.sourceEditCount !== editor.undoCount);
+  const syncMapEdits = useCallback(() => transferArea({ purpose: transfer?.purpose, studyName: transfer?.studyName, context: transfer?.context }), [transferArea, transfer]);
+
   // Düzenleyiciden simülasyona geçiş: seçili alan varsa o, yoksa kayıtlı sınır, o da yoksa haritanın tamamı aktarılır
   const transferEditorMap = useCallback(() => {
     if (editor.mode !== 'select') { notify('Önce çizimi bitirin veya iptal edin.', 'error'); return false; }
@@ -420,7 +413,7 @@ export default function useGeoWorkspace() {
   }, [editor.mode, area, geoJson, transferArea, notify]);
 
   const simRoads = transfer?.roads ?? roads;
-  // Deneyin ana kolu önerideki gibi hibrit haritadır (YZ binaları dahil); arayüzdeki simülasyon, senaryo ve 3B görünüm
+  // Deneyin ana kolu yalnız özgün OSM binalarıdır, hibrit harita yan karşılaştırmadır; arayüzdeki simülasyon, senaryo ve 3B görünüm
   // ise yalnız OSM / Mapbox / elle çizilmiş binaları gösterir: yapay zekâ tespitleri (yanlış tespit riski) yansıtılmaz.
   const simBuildingsAll = transfer?.buildings ?? buildings;
   const simBuildings = useMemo(() => withoutAiBuildings(simBuildingsAll), [simBuildingsAll]);
@@ -450,9 +443,9 @@ export default function useGeoWorkspace() {
     setScreen(7);
     notify(`"${rec.name}" kendi haritasıyla simülasyona yüklendi.`);
   }, [simConfigure, restoreImpact, remember, setScreen, notify]);
-  const batch = useExperimentBatch('geosim.batch.main');
-  const floorsBatch = useExperimentBatch('geosim.batch.floors'); // S0 · tüm katlar = 1 duyarlılık kolu
-  const osmBatch = useExperimentBatch('geosim.batch.osm'); // S0 · yalnızca özgün OSM haritası kolu
+  const batch = useExperimentBatch('geosim.batch.main.osm'); // ana kol: özgün OSM. Eski 'geosim.batch.main' hibritti; karışmasın diye anahtar ayrı
+  const floorsBatch = useExperimentBatch('geosim.batch.floors.osm'); // S0 · tüm katlar = 1 duyarlılık kolu
+  const hybridBatch = useExperimentBatch('geosim.batch.hybrid'); // S0 · hibrit harita (OSM + Mapbox eki + YZ) karşılaştırma kolu
 
   // Bölge değiştiğinde önceki bölgeye ait seçim, aktarım, deney ve doğruluk sonuçlarını temizle (QA-01/02).
   // Aktarım kalırsa simülasyon yeni bölgede de eski bölgenin yollarını çalıştırır. regionEpoch: simülasyon ekranları yeniden kurulur.
@@ -467,7 +460,7 @@ export default function useGeoWorkspace() {
     setEvaluation(null);
     batch.clear();
     floorsBatch.clear();
-    osmBatch.clear();
+    hybridBatch.clear();
   };
 
   // Açık kayıtlı alandan yeni bir alan kaydedilince de aktarım düşer
@@ -479,7 +472,7 @@ export default function useGeoWorkspace() {
       setEvaluation(null);
       batch.clear();
       floorsBatch.clear();
-      osmBatch.clear();
+      hybridBatch.clear();
     }
     prevRegionIdRef.current = nextId;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -513,11 +506,13 @@ export default function useGeoWorkspace() {
       notify(`Bilimsel deney başlatılamadı: ${scientificIssues[0]}`, 'error');
       return false;
     }
-    // Yalnızca özgün OSM kolu (QA-13): Mapbox ekleri ve YZ binaları ayıklanır
-    const armBuildings = target === 'osm'
-      ? simBuildingsAll.filter(b => b.properties?.source === 'osm' && b.properties?.geometry_source !== 'mapbox_vector' && !b.properties?.osm_fallback)
-      : simBuildingsAll;
-    const arm = target === 'floors' ? 'floors_one' : target === 'osm' ? 'osm_only' : 'main';
+    // Ana kol ve kat = 1 kolu yalnız özgün OSM binalarıyla; hibrit kol bütün binalarla koşar (run-experiment.mjs ile aynı)
+    const armBuildings = target === 'hybrid' ? simBuildingsAll : originalOsmBuildings(simBuildingsAll);
+    if (!armBuildings.length) {
+      notify(target === 'hybrid' ? 'Bu alanda bina yok; deney başlatılmadı.' : 'Bu alanda özgün OSM binası yok; ana deney başlatılmadı. OSM verisi olan bir alan seçin.', 'error');
+      return false;
+    }
+    const arm = target === 'floors' ? 'floors_one' : target === 'hybrid' ? 'hybrid' : 'main';
     // Bilimsel koşu her zaman araştırma profiliyle; canlı ekrandaki seçim ana deneyi değiştiremez
     const profile = requestedScientific ? 'research' : sim.settings.profile;
     const model = applyProfile({
@@ -525,7 +520,7 @@ export default function useGeoWorkspace() {
       signalPolicy: sim.settings.signalPolicy, signalMode: sim.settings.signalMode, signalCycle: sim.settings.signalCycle,
       protectedLeft: sim.settings.protectedLeft, signalOverrides: sim.settings.signalOverrides,
     });
-    const runner = target === 'floors' ? floorsBatch : target === 'osm' ? osmBatch : batch;
+    const runner = target === 'floors' ? floorsBatch : target === 'hybrid' ? hybridBatch : batch;
     const activeModel = readFrozenModel() ?? frozenModel;
     const snapshot = {
       arm,
@@ -565,15 +560,15 @@ export default function useGeoWorkspace() {
   }, [simRoads, simBuildingsAll, simBoundary, transfer, scientificEligible, scientificIssues, regionName, savedRegion, geoJson, frozenModel,
     sim.settings.floorsMode, sim.settings.closeWayId, sim.settings.closeAt, sim.settings.connector, sim.settings.closureRank, sim.settings.connectorRank, sim.settings.routing, sim.settings.laneMode, sim.settings.junctionControl, sim.settings.profile,
     sim.settings.signalPolicy, sim.settings.signalMode, sim.settings.signalCycle, sim.settings.protectedLeft, sim.settings.signalOverrides,
-    batch, floorsBatch, osmBatch, notify]);
+    batch, floorsBatch, hybridBatch, notify]);
 
   return {
     screen, setScreen, setNavigationGuard, regionEpoch, mapRevision: transfer ? transfer.revision : savedRegion?.revision ?? null, viewState, setViewState, basemap, setBasemap,
     geoJson, roadsGeoJson, buildings, roads, counts, meta: geoJson?.meta ?? null,
     isAnalyzing, isAiEnriching, isLoadingRoads, error, setError, toast, notify, regionName, areaName: areaPlaceName(area?.ring, regionName), setRegionName,
     analysisLog, backendOnline, evaluation, setEvaluation, frozenModel, setFrozenModel, alignOsmOffset, setAlignOsmOffset, analyze, openArchive, fetchRoads, searchLocations, editor,
-    selectionTool, selectionDraft, selectionActive, startSelection, cancelSelection, selectionClick, finishPolygon, selectView, selectSquareKm,
-    area, setArea, areaContent, transfer, setTransfer, transferStale, transferArea, transferEditorMap, saveArea,
-    sim, simRoads, simBuildings, simBoundary, impactStudy, experiments, openExperiment, compareRequest, setCompareRequest, batch, floorsBatch, osmBatch, scientificEligible, scientificIssues, startBatch,
+    selectionDraft, setSelectionDraft, selectionActive, startSelection, cancelSelection, commitArea, selectView, selectSquareKm,
+    area, setArea, areaContent, transfer, setTransfer, transferStale, transferArea, transferEditorMap, canSyncMap, mapEditsPending, syncMapEdits, saveArea,
+    sim, simRoads, simBuildings, simBoundary, impactStudy, experiments, openExperiment, compareRequest, setCompareRequest, batch, floorsBatch, hybridBatch, scientificEligible, scientificIssues, startBatch,
   };
 }

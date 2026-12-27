@@ -1,4 +1,4 @@
-// Değişiklik listesi: kapatılan sokaklar ve yeni yollar tek tek görünür, tek tek geri alınır. Senaryo stüdyosu ve
+// Değişiklik listesi: kapatılan sokaklar ve yeni yollar tek tek görünür, tek tek geri alınır. Harita ve yol düzenleme ve
 // Trafik simülasyonu ekranları aynı listeyi kullanır.
 import React from 'react';
 import { fmt } from './constants';
